@@ -13,6 +13,7 @@ import { playNotificationChime, triggerBrowserNotification, formatNotificationTi
 import { registerServiceWorkerAndSubscribe } from './services/webPushService';
 import { recordUserSession, sendPresenceHeartbeat } from './services/activityTrackingService';
 import { initNavigationManager, useBackHandler, onExitPrompt, NAV_PRIORITY } from './utils/navigationManager';
+import { loadUserSessionSync, loadUserSessionBackup, saveUserSession, clearUserSession } from './utils/sessionStorage';
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState(null);
@@ -364,14 +365,22 @@ export default function App() {
 
 
   useEffect(() => {
-    const saved = localStorage.getItem('church_user');
-    if (saved) {
-      try {
-        setCurrentUser(JSON.parse(saved));
-      } catch (e) {
-        localStorage.removeItem('church_user');
-      }
+    const syncSaved = loadUserSessionSync();
+    if (syncSaved) {
+      setCurrentUser(syncSaved);
+      saveUserSession(syncSaved);
+      return;
     }
+
+    let cancelled = false;
+    loadUserSessionBackup().then((backupUser) => {
+      if (!cancelled && backupUser) {
+        setCurrentUser((prev) => prev || backupUser);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // تتبع النشاط التلقائي ونبض التواجد الحي للمستخدم النشط + مزامنة بيانات الحساب من قاعدة البيانات
@@ -386,11 +395,7 @@ export default function App() {
         setCurrentUser((prev) => {
           if (!prev) return prev;
           const merged = { ...prev, ...freshData };
-          try {
-            localStorage.setItem('church_user', JSON.stringify(merged));
-          } catch (e) {
-            // ignore storage quota errors
-          }
+          saveUserSession(merged);
           return merged;
         });
       })
@@ -415,23 +420,19 @@ export default function App() {
       const cleanUpdated = { ...updated };
       delete cleanUpdated.updatedAt;
       const merged = { ...prev, ...cleanUpdated };
-      try {
-        localStorage.setItem('church_user', JSON.stringify(merged));
-      } catch (e) {
-        // ignore storage quota errors
-      }
+      saveUserSession(merged);
       return merged;
     });
   };
 
   const handleLoginSuccess = (user) => {
     setCurrentUser(user);
-    localStorage.setItem('church_user', JSON.stringify(user));
+    saveUserSession(user);
   };
 
   const handleLogout = () => {
     setCurrentUser(null);
-    localStorage.removeItem('church_user');
+    clearUserSession();
   };
 
   const openAuth = (role = 'student', mode = 'login') => {

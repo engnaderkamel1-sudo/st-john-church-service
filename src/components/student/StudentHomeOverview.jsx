@@ -11,6 +11,7 @@ export default function StudentHomeOverview({
   attendanceRecords = [],
   diaryRecords = {},
   availableExams = [],
+  openFormalExamsCount = 0,
   completedExams = {},
   isWithinTime = false,
   bypassTime = false,
@@ -46,16 +47,20 @@ export default function StudentHomeOverview({
     }).length;
   }, [diaryRecords, currentMonthStr]);
 
-  // 3. Exams stats
-  const completedCount = useMemo(() => {
-    if (!completedExams || typeof completedExams !== 'object') return 0;
-    return Object.keys(completedExams).length;
-  }, [completedExams]);
+  // 3. Tasks & Quizzes stats (excluding formal/term exams which have their own section)
+  const taskQuizzes = useMemo(() => {
+    if (!Array.isArray(availableExams)) return [];
+    return availableExams.filter(ex => ex && ex.type !== 'term_exam' && ex.type !== 'formal_exam');
+  }, [availableExams]);
 
-  const pendingExamsCount = useMemo(() => {
-    const totalExams = Array.isArray(availableExams) ? availableExams.length : 0;
-    return Math.max(0, totalExams - completedCount);
-  }, [availableExams, completedCount]);
+  const completedTasksCount = useMemo(() => {
+    if (!completedExams || typeof completedExams !== 'object') return 0;
+    return taskQuizzes.filter(ex => Boolean(completedExams[ex.id])).length;
+  }, [taskQuizzes, completedExams]);
+
+  const pendingTasksCount = useMemo(() => {
+    return Math.max(0, taskQuizzes.length - completedTasksCount);
+  }, [taskQuizzes.length, completedTasksCount]);
 
   // 4. Spiritual encouragement rank
   const spiritualRank = useMemo(() => {
@@ -151,10 +156,10 @@ export default function StudentHomeOverview({
               <span className="text-[10px] font-bold text-slate-400 font-mono">تاسكات ومسابقات</span>
             </div>
             <div className="text-lg sm:text-xl font-black text-slate-900 group-hover:text-purple-700 transition-colors">
-              {completedCount} <span className="text-xs font-bold text-slate-500">من {availableExams.length}</span>
+              {completedTasksCount} <span className="text-xs font-bold text-slate-500">من {taskQuizzes.length}</span>
             </div>
-            <span className={`text-[10px] font-extrabold block mt-0.5 ${pendingExamsCount === 0 ? 'text-emerald-700' : 'text-purple-800'}`}>
-              {pendingExamsCount === 0 ? 'أتممت كافة التكليفات ✓' : `${pendingExamsCount} مسابقة متاحة`}
+            <span className={`text-[10px] font-extrabold block mt-0.5 ${pendingTasksCount === 0 ? 'text-emerald-700' : 'text-purple-800'}`}>
+              {pendingTasksCount === 0 ? 'أتممت كافة التكليفات ✓' : `${pendingTasksCount} مسابقة متاحة`}
             </span>
           </button>
 
@@ -229,11 +234,40 @@ export default function StudentHomeOverview({
             <ArrowLeft className="w-4 h-4 text-slate-400 group-hover:text-maroon-800 transition-colors shrink-0" />
           </button>
 
-          {/* 4. Tasks & Competitions */}
+          {/* 4. Formal Exams */}
+          <button
+            type="button"
+            onClick={() => onNavigateTab('exams')}
+            className={`p-3 rounded-2xl border flex items-center justify-between transition-all cursor-pointer group text-right ${
+              openFormalExamsCount > 0
+                ? 'bg-amber-50/90 hover:bg-amber-100/80 border-amber-300 shadow-2xs'
+                : 'bg-slate-50 hover:bg-slate-100/90 border-slate-200'
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-maroon-800 text-gold-300 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform relative">
+                <FileText className="w-5 h-5" />
+                {openFormalExamsCount > 0 && (
+                  <span className="w-2.5 h-2.5 rounded-full bg-rose-500 ring-2 ring-white absolute -top-1 -right-1 animate-ping" />
+                )}
+              </div>
+              <div>
+                <span className="text-xs font-black text-slate-900 block group-hover:text-maroon-800 transition-colors">
+                  الامتحانات الرسمية
+                </span>
+                <span className={`text-[10px] ${openFormalExamsCount > 0 ? 'text-maroon-900 font-bold' : 'text-slate-500'}`}>
+                  {openFormalExamsCount > 0 ? `${openFormalExamsCount} امتحان متاح الآن` : 'الامتحانات الرسمية المقررة للمرحلة'}
+                </span>
+              </div>
+            </div>
+            <ArrowLeft className="w-4 h-4 text-slate-400 group-hover:text-maroon-800 transition-colors shrink-0" />
+          </button>
+
+          {/* 5. Tasks & Competitions */}
           <button
             type="button"
             onClick={() => onNavigateTab('tasks')}
-            className="p-3 rounded-2xl bg-slate-50 hover:bg-slate-100/90 border border-slate-200 flex items-center justify-between transition-all cursor-pointer group text-right"
+            className="sm:col-span-2 p-3 rounded-2xl bg-slate-50 hover:bg-slate-100/90 border border-slate-200 flex items-center justify-between transition-all cursor-pointer group text-right"
           >
             <div className="flex items-center gap-3">
               <div className="w-9 h-9 rounded-xl bg-purple-900 text-purple-200 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">

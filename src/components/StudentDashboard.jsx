@@ -19,7 +19,7 @@ import { calculateAttendancePoints, DEFAULT_STAGE_REGULATIONS, getDiaryPointsCon
 import { getDailyServicePin, isValidServicePin } from '../utils/security';
 import { formatNotificationTime, getNotificationTypeInfo } from '../utils/notificationSystem';
 import { useBackHandler, useTabBackHandler, NAV_PRIORITY } from '../utils/navigationManager';
-import { getExamScheduleState, getRecordedExamStartMs } from '../utils/examSchedule';
+import { getExamScheduleState, getRecordedExamStartMs, formatCairoDateTime } from '../utils/examSchedule';
 
 export default function StudentDashboard({ user, onLogout, onUpdateUser, externalMenuTrigger }) {
   // Tabs: 'home', 'attendance', 'spiritual_diary', 'curriculum', 'exams', 'tasks', 'announcements'
@@ -63,6 +63,7 @@ export default function StudentDashboard({ user, onLogout, onUpdateUser, externa
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [previewPhotoModal, setPreviewPhotoModal] = useState(null);
   const [isWithinTime, setIsWithinTime] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [currentTimeStr, setCurrentTimeStr] = useState('');
   const [bypassTime, setBypassTime] = useState(false);
   const [servantOpenedAccess, setServantOpenedAccess] = useState(null);
@@ -426,6 +427,7 @@ export default function StudentDashboard({ user, onLogout, onUpdateUser, externa
 
       const inWindow = totalMinutes >= startMinutes && totalMinutes <= endMinutes;
       setIsWithinTime(inWindow);
+      setNowMs(now.getTime());
       setCurrentTimeStr(now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }));
     };
 
@@ -917,6 +919,23 @@ export default function StudentDashboard({ user, onLogout, onUpdateUser, externa
     return titles[g] || g;
   };
 
+  const openPendingFormalExams = availableExams.filter((ex) => {
+    if (!ex || (ex.type !== 'term_exam' && ex.type !== 'formal_exam') || ex.status !== 'active') {
+      return false;
+    }
+    if (completedExams && completedExams[ex.id]) {
+      return false;
+    }
+    const startedMs = getRecordedExamStartMs(user?.id, ex.id);
+    const sched = getExamScheduleState(ex, nowMs, startedMs);
+    return sched.canStart || sched.canSubmit;
+  });
+
+  const primaryOpenExam = openPendingFormalExams[0] || null;
+  const primaryOpenExamSched = primaryOpenExam
+    ? getExamScheduleState(primaryOpenExam, nowMs, getRecordedExamStartMs(user?.id, primaryOpenExam.id))
+    : null;
+
   return (
     <div className="w-full max-w-4xl mx-auto space-y-6 pb-12">
       {/* Student Profile Card (Light Mode) */}
@@ -1041,11 +1060,16 @@ export default function StudentDashboard({ user, onLogout, onUpdateUser, externa
           className={`shrink-0 py-2 px-3 rounded-2xl text-xs font-black transition-all border flex items-center gap-1.5 cursor-pointer active:scale-95 ${
             activeTab === 'exams'
               ? 'bg-maroon-800 text-white border-maroon-900 shadow-2xs'
+              : openPendingFormalExams.length > 0
+              ? 'bg-amber-50 text-maroon-900 border-amber-300 hover:bg-amber-100'
               : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
           }`}
         >
-          <FileText className="w-3.5 h-3.5 text-purple-600" />
+          <FileText className={`w-3.5 h-3.5 ${activeTab === 'exams' ? 'text-gold-300' : 'text-purple-600'}`} />
           <span>الامتحانات</span>
+          {openPendingFormalExams.length > 0 && (
+            <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping shrink-0" />
+          )}
         </button>
 
         <button
@@ -1061,6 +1085,51 @@ export default function StudentDashboard({ user, onLogout, onUpdateUser, externa
           <span>التاسكات</span>
         </button>
       </div>
+
+      {/* Prominent Active Formal Exam Banner */}
+      {primaryOpenExam && activeTab !== 'exams' && (
+        <div className="bg-gradient-to-l from-maroon-950 via-maroon-900 to-slate-900 text-white p-3.5 sm:p-4 rounded-2xl shadow-md border border-gold-400/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 font-cairo animate-in fade-in duration-300">
+          <div className="flex items-start sm:items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-gold-400 text-maroon-950 flex items-center justify-center shrink-0 shadow-xs">
+              <FileText className="w-5 h-5" />
+            </div>
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-black">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
+                  <span>امتحان متاح الآن</span>
+                </span>
+                {primaryOpenExam.subject && (
+                  <span className="px-2 py-0.5 rounded-full bg-white/10 text-gold-200 text-[10px] font-bold">
+                    {primaryOpenExam.subject}
+                  </span>
+                )}
+              </div>
+              <p className="font-black text-xs sm:text-sm text-white leading-snug">
+                {primaryOpenExam.title}
+              </p>
+              {primaryOpenExam.closeAt && (
+                <p className="text-[11px] text-amber-200/90 font-medium">
+                  يغلق: {formatCairoDateTime(primaryOpenExamSched?.inGrace ? primaryOpenExamSched.graceEndAtMs : primaryOpenExam.closeAt)}
+                </p>
+              )}
+              {openPendingFormalExams.length > 1 && (
+                <p className="text-[10px] text-slate-300 font-bold">
+                  يوجد {openPendingFormalExams.length} امتحانات متاحة حالياً
+                </p>
+              )}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('exams')}
+            className="w-full sm:w-auto px-4 py-2.5 bg-gradient-to-r from-gold-400 to-amber-400 hover:from-gold-300 hover:to-amber-300 text-maroon-950 font-black text-xs rounded-xl shadow-xs transition-all cursor-pointer active:scale-95 shrink-0 text-center"
+          >
+            {primaryOpenExamSched?.inGrace ? 'استكمال الامتحان الآن' : 'دخول الامتحان الآن'}
+          </button>
+        </div>
+      )}
 
       {/* Gentle Mobile Notification Activation Banner for Students */}
       {!hasNotifPermission && !isNotifBannerDismissed && (
@@ -1203,14 +1272,21 @@ export default function StudentDashboard({ user, onLogout, onUpdateUser, externa
                     setActiveTab('exams');
                     setIsNavDrawerOpen(false);
                   }}
-                  className={`w-full text-right py-3 px-3.5 rounded-2xl flex items-center gap-3 text-xs font-bold transition-all ${
+                  className={`w-full text-right py-3 px-3.5 rounded-2xl flex items-center justify-between gap-3 text-xs font-bold transition-all ${
                     activeTab === 'exams'
                       ? 'bg-maroon-800 text-white shadow-sm'
                       : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                   }`}
                 >
-                  <FileText className={`w-4 h-4 ${activeTab === 'exams' ? 'text-gold-300' : 'text-slate-500'}`} />
-                  <span>الامتحانات</span>
+                  <span className="flex items-center gap-3">
+                    <FileText className={`w-4 h-4 ${activeTab === 'exams' ? 'text-gold-300' : 'text-slate-500'}`} />
+                    <span>الامتحانات</span>
+                  </span>
+                  {openPendingFormalExams.length > 0 && (
+                    <span className="px-2 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-black">
+                      {openPendingFormalExams.length}
+                    </span>
+                  )}
                 </button>
 
                 <button
@@ -1272,8 +1348,9 @@ export default function StudentDashboard({ user, onLogout, onUpdateUser, externa
           availableExams={availableExams.filter(ex => {
             if (!ex.hideBeforeOpen) return true;
             if (completedExams[ex.id]) return true;
-            return getExamScheduleState(ex, Date.now(), getRecordedExamStartMs(user?.id, ex.id)).isVisibleToStudent;
+            return getExamScheduleState(ex, nowMs, getRecordedExamStartMs(user?.id, ex.id)).isVisibleToStudent;
           })}
+          openFormalExamsCount={openPendingFormalExams.length}
           completedExams={completedExams}
           isWithinTime={isWithinTime}
           bypassTime={bypassTime}
