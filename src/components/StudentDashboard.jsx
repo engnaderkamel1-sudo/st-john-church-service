@@ -19,7 +19,7 @@ import { calculateAttendancePoints, DEFAULT_STAGE_REGULATIONS, getDiaryPointsCon
 import { getDailyServicePin, isValidServicePin } from '../utils/security';
 import { formatNotificationTime, getNotificationTypeInfo } from '../utils/notificationSystem';
 import { useBackHandler, useTabBackHandler, NAV_PRIORITY } from '../utils/navigationManager';
-import { getExamScheduleState, getRecordedExamStartMs, formatCairoDateTime } from '../utils/examSchedule';
+import { getExamScheduleState, getRecordedExamStartMs, recordExamStartIfNeeded, formatCairoDateTime } from '../utils/examSchedule';
 
 export default function StudentDashboard({ user, onLogout, onUpdateUser, externalMenuTrigger }) {
   // Tabs: 'home', 'attendance', 'spiritual_diary', 'curriculum', 'exams', 'tasks', 'announcements'
@@ -936,6 +936,27 @@ export default function StudentDashboard({ user, onLogout, onUpdateUser, externa
     ? getExamScheduleState(primaryOpenExam, nowMs, getRecordedExamStartMs(user?.id, primaryOpenExam.id))
     : null;
 
+  const handleEnterOpenExamBanner = () => {
+    setActiveTab('exams');
+    if (openPendingFormalExams.length === 1 && primaryOpenExam) {
+      const startedMs = recordExamStartIfNeeded(user?.id, primaryOpenExam.id, Date.now());
+      const sched = getExamScheduleState(primaryOpenExam, Date.now(), startedMs);
+      if (sched.canStart || sched.canSubmit) {
+        let draft = {};
+        try {
+          const saved = localStorage.getItem(`st_john_exam_draft_${user?.id || 'guest'}_${primaryOpenExam.id}`);
+          if (saved) draft = JSON.parse(saved);
+        } catch {}
+        setActiveExam(primaryOpenExam);
+        setExamAnswers(draft);
+        setExamResult(null);
+      }
+    }
+    try {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch {}
+  };
+
   return (
     <div className="w-full max-w-4xl mx-auto space-y-6 pb-12">
       {/* Student Profile Card (Light Mode) */}
@@ -1088,7 +1109,11 @@ export default function StudentDashboard({ user, onLogout, onUpdateUser, externa
 
       {/* Prominent Active Formal Exam Banner */}
       {primaryOpenExam && activeTab !== 'exams' && (
-        <div className="bg-gradient-to-l from-maroon-950 via-maroon-900 to-slate-900 text-white p-3.5 sm:p-4 rounded-2xl shadow-md border border-gold-400/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 font-cairo animate-in fade-in duration-300">
+        <button
+          type="button"
+          onClick={handleEnterOpenExamBanner}
+          className="w-full text-right bg-gradient-to-l from-maroon-950 via-maroon-900 to-slate-900 hover:from-maroon-900 hover:via-maroon-800 hover:to-slate-900 text-white p-3.5 sm:p-4 rounded-2xl shadow-md border border-gold-400/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 font-cairo animate-in fade-in duration-300 cursor-pointer active:scale-[0.99] transition-all"
+        >
           <div className="flex items-start sm:items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-gold-400 text-maroon-950 flex items-center justify-center shrink-0 shadow-xs">
               <FileText className="w-5 h-5" />
@@ -1121,14 +1146,10 @@ export default function StudentDashboard({ user, onLogout, onUpdateUser, externa
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('exams')}
-            className="w-full sm:w-auto px-4 py-2.5 bg-gradient-to-r from-gold-400 to-amber-400 hover:from-gold-300 hover:to-amber-300 text-maroon-950 font-black text-xs rounded-xl shadow-xs transition-all cursor-pointer active:scale-95 shrink-0 text-center"
-          >
+          <span className="w-full sm:w-auto px-4 py-2.5 bg-gradient-to-r from-gold-400 to-amber-400 text-maroon-950 font-black text-xs rounded-xl shadow-xs shrink-0 text-center">
             {primaryOpenExamSched?.inGrace ? 'استكمال الامتحان الآن' : 'دخول الامتحان الآن'}
-          </button>
-        </div>
+          </span>
+        </button>
       )}
 
       {/* Gentle Mobile Notification Activation Banner for Students */}

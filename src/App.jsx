@@ -373,7 +373,10 @@ export default function App() {
     }
 
     let cancelled = false;
-    loadUserSessionBackup().then((backupUser) => {
+    loadUserSessionBackup(async (uid) => {
+      const snap = await getDoc(doc(db, 'users', uid));
+      return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+    }).then((backupUser) => {
       if (!cancelled && backupUser) {
         setCurrentUser((prev) => prev || backupUser);
       }

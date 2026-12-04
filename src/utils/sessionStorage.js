@@ -1,11 +1,35 @@
 /**
- * تخزين آمن ومتعدد الطبقات لجلسة المستخدم (localStorage + sessionStorage + IndexedDB)
+ * تخزين آمن ومتعدد الطبقات لجلسة المستخدم (localStorage + sessionStorage + IndexedDB + Cookie UID fallback)
  * لتقليل احتمالات فقدان تسجيل الدخول على متصفحات الهواتف.
  */
 
 const SESSION_KEY = 'church_user';
+const COOKIE_NAME = 'st_john_uid';
 const IDB_NAME = 'st_john_session_db';
 const IDB_STORE = 'kv';
+
+function setSessionUidCookie(userId) {
+  if (typeof document === 'undefined') return;
+  try {
+    if (userId) {
+      document.cookie = `${COOKIE_NAME}=${encodeURIComponent(String(userId))}; max-age=31536000; path=/; SameSite=Lax`;
+    } else {
+      document.cookie = `${COOKIE_NAME}=; max-age=0; path=/; SameSite=Lax`;
+    }
+  } catch {
+    // Ignore cookie errors
+  }
+}
+
+function getSessionUidCookie() {
+  if (typeof document === 'undefined') return null;
+  try {
+    const match = document.cookie.match(new RegExp(`(?:^|;\\s*)${COOKIE_NAME}=([^;]*)`));
+    return match ? decodeURIComponent(match[1]) : null;
+  } catch {
+    return null;
+  }
+}
 
 function openSessionDb() {
   return new Promise((resolve, reject) => {
@@ -97,6 +121,7 @@ export function loadUserSessionSync() {
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed === 'object' && parsed.id) {
+      setSessionUidCookie(parsed.id);
       return parsed;
     }
   } catch {
@@ -109,17 +134,35 @@ export function loadUserSessionSync() {
   return null;
 }
 
-export async function loadUserSessionBackup() {
+export async function loadUserSessionBackup(fetchUserById) {
   const backup = await readIndexedDbSession();
   if (backup) {
     writeLocalStores(backup);
+    setSessionUidCookie(backup.id);
+    return backup;
   }
-  return backup;
+
+  const cookieUid = getSessionUidCookie();
+  if (cookieUid && typeof fetchUserById === 'function') {
+    try {
+      const freshUser = await fetchUserById(cookieUid);
+      const blockedStatuses = ['suspended', 'inactive', 'rejected', 'pending_approval'];
+      if (freshUser && freshUser.id && !blockedStatuses.includes(freshUser.status)) {
+        saveUserSession(freshUser);
+        return freshUser;
+      }
+    } catch {
+      // Ignore network fallback error
+    }
+  }
+
+  return null;
 }
 
 export function saveUserSession(user) {
   if (!user || !user.id) return;
   writeLocalStores(user);
+  setSessionUidCookie(user.id);
   writeIndexedDbSession(user);
 }
 
@@ -134,5 +177,6 @@ export function clearUserSession() {
   } catch {
     // Ignore
   }
+  setSessionUidCookie(null);
   deleteIndexedDbSession();
 }
