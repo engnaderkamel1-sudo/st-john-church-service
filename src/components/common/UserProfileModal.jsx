@@ -4,10 +4,9 @@ import {
   LogOut, Save, CheckCircle2, AlertCircle, Edit2,
   Camera, Heart, MapPin, Briefcase, GraduationCap, Users, Calendar, Church
 } from 'lucide-react';
-import { db } from '../../firebase';
-import { doc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { compressImage } from '../../utils/imageCompressor';
 import { hashPassword, checkIsAppAdmin } from '../../utils/security';
+import { updateUserProfileSafely } from '../../services/userProfileService';
 
 export default function UserProfileModal({
   isOpen,
@@ -17,6 +16,7 @@ export default function UserProfileModal({
   onUpdateUser
 }) {
   const [fullName, setFullName] = useState(user?.fullName || '');
+  const [phone, setPhone] = useState(user?.phone || '');
   const [email, setEmail] = useState(user?.email || '');
   const [password, setPassword] = useState('');
   
@@ -40,6 +40,7 @@ export default function UserProfileModal({
   React.useEffect(() => {
     if (user) {
       setFullName(user.fullName || '');
+      setPhone(user.phone || '');
       setEmail(user.email || '');
       setPhotoUrl(user.photoUrl || '');
       setBirthDate(user.birthDate || '');
@@ -65,37 +66,52 @@ export default function UserProfileModal({
       return;
     }
 
+    if (password.trim() && password.trim().length < 6) {
+      setErrorMsg('كلمة المرور يجب ألا تقل عن 6 أحرف أو أرقام.');
+      return;
+    }
+
     setSaving(true);
     setErrorMsg('');
     setSuccessMsg('');
 
     try {
-      const updates = {
-        fullName: fullName.trim(),
-        email: email.trim(),
-        photoUrl: photoUrl || '',
-        gender: gender || 'male',
-        birthDate: birthDate || '',
-        education: education.trim(),
-        job: job.trim(),
-        maritalStatus: maritalStatus || 'single',
-        childrenCount: maritalStatus === 'married' ? (Number(childrenCount) || 0) : 0,
-        hasChildren: maritalStatus === 'married' && Number(childrenCount) > 0,
-        address: address.trim(),
-        confessionFather: confessionFather.trim(),
-        confessionChurch: confessionChurch.trim(),
-        updatedAt: serverTimestamp()
-      };
+      const extraFields = {};
       if (password.trim()) {
-        updates.password = await hashPassword(password.trim());
+        extraFields.password = await hashPassword(password.trim());
       }
 
-      const userRef = doc(db, 'users', user.id);
-      await updateDoc(userRef, updates);
+      const result = await updateUserProfileSafely({
+        targetUser: user,
+        formValues: {
+          fullName,
+          phone,
+          email,
+          photoUrl,
+          gender,
+          birthDate,
+          education,
+          job,
+          maritalStatus,
+          childrenCount,
+          address,
+          confessionFather,
+          confessionChurch
+        },
+        extraFields
+      });
+
+      if (!result.ok) {
+        setErrorMsg(result.error);
+        return;
+      }
+
+      setPhone(result.updates.phone);
+      setEmail(result.updates.email);
 
       if (onUpdateUser) {
         onUpdateUser({
-          ...updates,
+          ...result.updates,
           id: user.id
         });
       }
@@ -246,19 +262,20 @@ export default function UserProfileModal({
 
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                رقم الهاتف (اسم المستخدم):
+                رقم الهاتف (لتسجيل الدخول):
               </label>
               <div className="relative">
                 <input
-                  type="text"
-                  value={user.phone || ''}
-                  disabled
-                  className="w-full pl-3 pr-10 py-2.5 bg-slate-100 border border-slate-200 rounded-xl text-xs sm:text-sm font-mono text-slate-500 cursor-not-allowed"
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  className="w-full pl-3 pr-10 py-2.5 bg-white border border-slate-300 rounded-xl text-xs sm:text-sm font-mono font-semibold focus:outline-none focus:ring-2 focus:ring-maroon-700/20 focus:border-maroon-700"
+                  placeholder="01XXXXXXXXX"
                   dir="ltr"
+                  required
                 />
                 <Phone className="w-4 h-4 text-slate-400 absolute right-3.5 top-3" />
               </div>
-              <span className="text-[10px] text-slate-400 mt-1 block">رقم الهاتف مرتبط بالحساب ولا يمكن تعديله.</span>
             </div>
 
             <div>

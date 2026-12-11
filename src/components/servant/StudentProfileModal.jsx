@@ -7,9 +7,17 @@ import {
 import { db } from '../../firebase';
 import { collection, query, where, onSnapshot, doc, updateDoc, setDoc, serverTimestamp } from 'firebase/firestore';
 import StudentOfficialReportCard from './StudentOfficialReportCard';
+import ServantProfileEditModal from './ServantProfileEditModal';
 import { checkIsAppAdmin } from '../../utils/security';
 
-export default function StudentProfileModal({ student, onClose, getGradeTitle }) {
+export default function StudentProfileModal({
+  student,
+  onClose,
+  getGradeTitle,
+  canEditProfile = false,
+  currentUser = null,
+  onStudentUpdated
+}) {
   const isServantAccount = Boolean(student?.role && student.role !== 'student');
   const isAdminProfile = checkIsAppAdmin(student);
   const roleLabel = isServantAccount ? 'الخادم' : 'المخدوم';
@@ -29,6 +37,7 @@ export default function StudentProfileModal({ student, onClose, getGradeTitle })
 
   // Photo Lightbox modal state
   const [isEnlargedPhotoOpen, setIsEnlargedPhotoOpen] = useState(false);
+  const [isEditProfileOpen, setIsEditProfileOpen] = useState(false);
 
   // Service join date state & editing
   const initialJoinDate = student?.serviceJoinDate || student?.joinDate || '2026-10-02';
@@ -314,14 +323,27 @@ export default function StudentProfileModal({ student, onClose, getGradeTitle })
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-10 h-10 min-w-[40px] min-h-[40px] rounded-xl text-white/80 hover:text-white hover:bg-white/10 flex items-center justify-center transition-colors cursor-pointer shrink-0 active:scale-95"
-            title="إغلاق"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {canEditProfile && (
+              <button
+                type="button"
+                onClick={() => setIsEditProfileOpen(true)}
+                className="h-10 px-2.5 sm:px-3 rounded-xl bg-white/15 hover:bg-white/25 text-gold-300 border border-gold-300/30 flex items-center justify-center gap-1.5 text-xs font-bold transition-colors cursor-pointer active:scale-95"
+                title="تعديل البيانات الشخصية ورقم الهاتف"
+              >
+                <Edit2 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">تعديل</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-10 h-10 min-w-[40px] min-h-[40px] rounded-xl text-white/80 hover:text-white hover:bg-white/10 flex items-center justify-center transition-colors cursor-pointer shrink-0 active:scale-95"
+              title="إغلاق"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Tab Switcher (Horizontally scrollable with smooth touch) */}
@@ -975,6 +997,20 @@ export default function StudentProfileModal({ student, onClose, getGradeTitle })
             </div>
           </div>
         </div>
+      )}
+
+      {/* Edit User Profile Modal from 360° View */}
+      {isEditProfileOpen && (
+        <ServantProfileEditModal
+          targetUser={student}
+          currentUser={currentUser}
+          onClose={() => setIsEditProfileOpen(false)}
+          onSaved={(updatedUser) => {
+            if (onStudentUpdated) {
+              onStudentUpdated(updatedUser);
+            }
+          }}
+        />
       )}
     </div>
   );

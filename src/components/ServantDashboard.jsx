@@ -2394,6 +2394,14 @@ export default function ServantDashboard({ user, onLogout, onUpdateUser, externa
         <StudentProfileModal
           student={student360Profile}
           getGradeTitle={getGradeTitle}
+          canEditProfile={isAppAdmin || (isServantLeader && !checkIsAppAdmin(student360Profile))}
+          currentUser={user}
+          onStudentUpdated={(updatedUser) => {
+            setStudent360Profile(updatedUser);
+            if (updatedUser?.id === user?.id && onUpdateUser) {
+              onUpdateUser(updatedUser);
+            }
+          }}
           onClose={() => setStudent360Profile(null)}
         />
       )}

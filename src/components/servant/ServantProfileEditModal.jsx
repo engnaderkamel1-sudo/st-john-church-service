@@ -1,18 +1,20 @@
 import React, { useState, useEffect } from 'react';
 import {
   X, User, Camera, Save, AlertCircle, CheckCircle2,
-  MapPin, Church, Briefcase, GraduationCap, Calendar
+  MapPin, Church, Briefcase, GraduationCap, Calendar, Phone
 } from 'lucide-react';
-import { db } from '../../firebase';
-import { doc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { compressImage } from '../../utils/imageCompressor';
+import { checkIsAppAdmin } from '../../utils/security';
+import { updateUserProfileSafely } from '../../services/userProfileService';
 
 /**
- * نافذة تعديل البيانات الشخصية لحساب خادم أو مستخدم من لوحة المشرف / أمين الخدمة.
+ * نافذة تعديل البيانات الشخصية لحساب خادم أو مخدوم من لوحة المشرف / أمين الخدمة.
  */
-export default function ServantProfileEditModal({ targetUser, onClose, onSaved }) {
+export default function ServantProfileEditModal({ targetUser, currentUser, onClose, onSaved }) {
   const [fullName, setFullName] = useState('');
+  const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
+  const [grade, setGrade] = useState('first');
   const [photoUrl, setPhotoUrl] = useState('');
   const [gender, setGender] = useState('male');
   const [birthDate, setBirthDate] = useState('');
@@ -31,7 +33,9 @@ export default function ServantProfileEditModal({ targetUser, onClose, onSaved }
   useEffect(() => {
     if (!targetUser) return;
     setFullName(targetUser.fullName || '');
+    setPhone(targetUser.phone || '');
     setEmail(targetUser.email || '');
+    setGrade(targetUser.grade || 'first');
     setPhotoUrl(targetUser.photoUrl || '');
     setGender(targetUser.gender || 'male');
     setBirthDate(targetUser.birthDate || '');
@@ -48,10 +52,14 @@ export default function ServantProfileEditModal({ targetUser, onClose, onSaved }
 
   if (!targetUser) return null;
 
+  const isProtectedAdminTarget = Boolean(
+    checkIsAppAdmin(targetUser) && currentUser && !checkIsAppAdmin(currentUser)
+  );
+
   const handleSave = async (e) => {
     e.preventDefault();
-    if (!fullName.trim()) {
-      setErrorMsg('يرجى إدخال الاسم بالكامل.');
+    if (isProtectedAdminTarget) {
+      setErrorMsg('لا يمكن تعديل بيانات حساب المشرف العام إلا من قِبل المشرف نفسه.');
       return;
     }
 
@@ -60,35 +68,45 @@ export default function ServantProfileEditModal({ targetUser, onClose, onSaved }
     setSuccessMsg('');
 
     try {
-      const updates = {
-        fullName: fullName.trim(),
-        email: email.trim(),
-        photoUrl: photoUrl || '',
-        gender: gender || 'male',
-        birthDate: birthDate || '',
-        education: education.trim(),
-        job: job.trim(),
-        maritalStatus: maritalStatus || 'single',
-        childrenCount: maritalStatus === 'married' ? (Number(childrenCount) || 0) : 0,
-        hasChildren: maritalStatus === 'married' && Number(childrenCount) > 0,
-        address: address.trim(),
-        confessionFather: confessionFather.trim(),
-        confessionChurch: confessionChurch.trim(),
-        updatedAt: serverTimestamp(),
-      };
+      const extraFields = targetUser.role === 'student' ? { grade: grade || 'first' } : {};
+      const result = await updateUserProfileSafely({
+        targetUser,
+        formValues: {
+          fullName,
+          phone,
+          email,
+          photoUrl,
+          gender,
+          birthDate,
+          education,
+          job,
+          maritalStatus,
+          childrenCount,
+          address,
+          confessionFather,
+          confessionChurch
+        },
+        extraFields
+      });
 
-      await updateDoc(doc(db, 'users', targetUser.id), updates);
+      if (!result.ok) {
+        setErrorMsg(result.error);
+        return;
+      }
+
+      setPhone(result.updates.phone);
+      setEmail(result.updates.email);
       setSuccessMsg('تم حفظ البيانات بنجاح');
 
       if (onSaved) {
-        onSaved({ ...targetUser, ...updates });
+        onSaved({ ...targetUser, ...result.updates });
       }
 
       setTimeout(() => {
         onClose();
       }, 700);
     } catch (err) {
-      console.error('Error updating servant profile by admin:', err);
+      console.error('Error updating user profile by admin:', err);
       setErrorMsg('حدث خطأ أثناء حفظ البيانات.');
     } finally {
       setSaving(false);
@@ -96,7 +114,7 @@ export default function ServantProfileEditModal({ targetUser, onClose, onSaved }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/70 backdrop-blur-xs animate-in fade-in duration-200 font-cairo text-right">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-5 bg-slate-900/70 backdrop-blur-xs animate-in fade-in duration-200 font-cairo text-right">
       <div className="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh]">
         {/* Header */}
         <div className="bg-gradient-to-l from-maroon-900 via-maroon-800 to-amber-950 text-white p-4 sm:p-5 flex items-center justify-between shrink-0">
@@ -182,9 +200,46 @@ export default function ServantProfileEditModal({ targetUser, onClose, onSaved }
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
               required
-              className="w-full px-3 py-2.5 bg-white border border-slate-300 rounded-xl text-xs sm:text-sm font-semibold focus:outline-none focus:border-maroon-700"
+              disabled={isProtectedAdminTarget}
+              className="w-full px-3 py-2.5 bg-white border border-slate-300 rounded-xl text-xs sm:text-sm font-semibold focus:outline-none focus:border-maroon-700 disabled:bg-slate-100"
             />
           </div>
+
+          {/* Phone */}
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">رقم الهاتف (لتسجيل الدخول)</label>
+            <div className="relative">
+              <input
+                type="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                dir="ltr"
+                required
+                disabled={isProtectedAdminTarget}
+                placeholder="01XXXXXXXXX"
+                className="w-full pl-3 pr-9 py-2.5 bg-white border border-slate-300 rounded-xl text-xs sm:text-sm font-mono font-semibold focus:outline-none focus:border-maroon-700 disabled:bg-slate-100"
+              />
+              <Phone className="w-4 h-4 text-slate-400 absolute right-3 top-3" />
+            </div>
+          </div>
+
+          {/* Grade (for students) */}
+          {targetUser.role === 'student' && (
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">المرحلة الدراسية</label>
+              <select
+                value={grade}
+                onChange={(e) => setGrade(e.target.value)}
+                disabled={isProtectedAdminTarget}
+                className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2.5 text-xs font-semibold focus:outline-none focus:border-maroon-700 disabled:bg-slate-100"
+              >
+                <option value="first">سنة أولى إعداد خدام</option>
+                <option value="second">سنة ثانية إعداد خدام</option>
+                <option value="third">سنة ثالثة إعداد خدام</option>
+                <option value="elisha">فصل أليشع</option>
+              </select>
+            </div>
+          )}
 
           {/* Gender & Birth Date */}
           <div className="grid grid-cols-2 gap-2.5">
@@ -361,7 +416,7 @@ export default function ServantProfileEditModal({ targetUser, onClose, onSaved }
             </button>
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || isProtectedAdminTarget}
               className="flex-[2] min-h-[42px] py-2 bg-maroon-800 hover:bg-maroon-900 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-50"
             >
               <Save className="w-4 h-4" />

@@ -172,6 +172,7 @@ https://st-john-church-service-rust.vercel.app/
   const pendingUsers = allUsers.filter(u => u.status === 'pending_approval');
   const inactiveOrSuspendedUsers = allUsers.filter(u => u.status === 'suspended' || u.status === 'inactive' || u.status === 'rejected');
   const activeApprovedUsers = allUsers.filter(u => u.status !== 'pending_approval' && u.status !== 'suspended' && u.status !== 'inactive' && u.status !== 'rejected');
+  const canEditUserProfile = (item) => isAppAdmin || (isServantLeader && !checkIsAppAdmin(item));
 
   return (
     <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm space-y-6">
@@ -438,15 +439,30 @@ https://st-john-church-service-rust.vercel.app/
                       </button>
                     </div>
 
-                    <button
-                      type="button"
-                      disabled={roleUpdatingId === item.id}
-                      onClick={() => handleRejectUser(item.id)}
-                      className="w-full min-h-[36px] bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 font-bold text-xs px-3 py-1.5 rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 disabled:opacity-50"
-                    >
-                      <UserX className="w-3.5 h-3.5 text-rose-700 shrink-0" />
-                      <span>رفض الطلب ✕</span>
-                    </button>
+                    <div className="grid grid-cols-2 gap-2">
+                      {canEditUserProfile(item) && (
+                        <button
+                          type="button"
+                          onClick={() => setEditingProfileUser(item)}
+                          className="min-h-[38px] bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 font-bold text-xs px-3 py-1.5 rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-95"
+                        >
+                          <Edit3 className="w-3.5 h-3.5 text-maroon-800 shrink-0" />
+                          <span>تعديل البيانات</span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        disabled={roleUpdatingId === item.id}
+                        onClick={() => handleRejectUser(item.id)}
+                        className={`min-h-[38px] bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 font-bold text-xs px-3 py-1.5 rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 disabled:opacity-50 ${
+                          canEditUserProfile(item) ? '' : 'col-span-2'
+                        }`}
+                      >
+                        <UserX className="w-3.5 h-3.5 text-rose-700 shrink-0" />
+                        <span>رفض الطلب ✕</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               ))}
@@ -806,20 +822,22 @@ https://st-john-church-service-rust.vercel.app/
                           </div>
                         )}
 
-                        <button
-                          type="button"
-                          onClick={() => setEditingProfileUser(item)}
-                          className={`w-full min-h-[44px] rounded-xl font-bold text-xs shadow-2xs flex items-center justify-center gap-2 cursor-pointer active:scale-95 border transition-all ${
-                            getMissingProfileFields(item).isComplete
-                              ? 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
-                              : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300'
-                          }`}
-                        >
-                          <Edit3 className="w-4 h-4 text-maroon-800" />
-                          <span>
-                            {getMissingProfileFields(item).isComplete ? 'تعديل البيانات الشخصية' : 'استكمال البيانات الناقصة'}
-                          </span>
-                        </button>
+                        {canEditUserProfile(item) && (
+                          <button
+                            type="button"
+                            onClick={() => setEditingProfileUser(item)}
+                            className={`w-full min-h-[44px] rounded-xl font-bold text-xs shadow-2xs flex items-center justify-center gap-2 cursor-pointer active:scale-95 border transition-all ${
+                              getMissingProfileFields(item).isComplete
+                                ? 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                                : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300'
+                            }`}
+                          >
+                            <Edit3 className="w-4 h-4 text-maroon-800" />
+                            <span>
+                              {getMissingProfileFields(item).isComplete ? 'تعديل البيانات الشخصية' : 'استكمال البيانات الناقصة'}
+                            </span>
+                          </button>
+                        )}
 
                         {onSelectStudent && (
                           <button
@@ -955,20 +973,22 @@ https://st-john-church-service-rust.vercel.app/
                                 <Eye className="w-3.5 h-3.5 text-gold-300" />
                                 <span>الملف 360°</span>
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => setEditingProfileUser(item)}
-                                className={`mt-1 px-2.5 py-1 rounded-lg font-bold text-[10px] border flex items-center gap-1 mx-auto cursor-pointer transition-all ${
-                                  getMissingProfileFields(item).isComplete
-                                    ? 'bg-slate-50 hover:bg-slate-100 text-slate-600 border-slate-200'
-                                    : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300'
-                                }`}
-                              >
-                                <Edit3 className="w-3 h-3" />
-                                <span>{getMissingProfileFields(item).isComplete ? 'تعديل' : 'ناقص'}</span>
-                              </button>
+                              {canEditUserProfile(item) && (
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingProfileUser(item)}
+                                  className={`mt-1 px-2.5 py-1 rounded-lg font-bold text-[10px] border flex items-center gap-1 mx-auto cursor-pointer transition-all ${
+                                    getMissingProfileFields(item).isComplete
+                                      ? 'bg-slate-50 hover:bg-slate-100 text-slate-600 border-slate-200'
+                                      : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300'
+                                  }`}
+                                >
+                                  <Edit3 className="w-3 h-3" />
+                                  <span>{getMissingProfileFields(item).isComplete ? 'تعديل' : 'ناقص'}</span>
+                                </button>
+                              )}
                               </div>
-                            ) : (
+                            ) : canEditUserProfile(item) ? (
                               <button
                                 type="button"
                                 onClick={() => setEditingProfileUser(item)}
@@ -982,6 +1002,8 @@ https://st-john-church-service-rust.vercel.app/
                                 <Edit3 className="w-3.5 h-3.5 text-maroon-800" />
                                 <span>{getMissingProfileFields(item).isComplete ? 'تعديل البيانات' : 'استكمال البيانات'}</span>
                               </button>
+                            ) : (
+                              <span className="text-[11px] text-slate-400">—</span>
                             )}
                           </td>
                           <td className="py-3.5 px-3 font-mono text-slate-600" dir="ltr">{item.phone}</td>
@@ -1257,6 +1279,17 @@ https://st-john-church-service-rust.vercel.app/
                       </div>
                     )}
 
+                    {canEditUserProfile(item) && (
+                      <button
+                        type="button"
+                        onClick={() => setEditingProfileUser(item)}
+                        className="w-full min-h-[42px] bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer active:scale-95"
+                      >
+                        <Edit3 className="w-4 h-4 text-maroon-800" />
+                        <span>تعديل البيانات الشخصية</span>
+                      </button>
+                    )}
+
                     <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-100">
                       <button
                         type="button"
@@ -1327,6 +1360,17 @@ https://st-john-church-service-rust.vercel.app/
                         </td>
                         <td className="py-3 px-3 text-center">
                           <div className="flex items-center justify-center gap-2">
+                            {canEditUserProfile(item) && (
+                              <button
+                                type="button"
+                                onClick={() => setEditingProfileUser(item)}
+                                className="px-3 py-1.5 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl font-bold text-xs shadow-2xs flex items-center gap-1.5 transition-all cursor-pointer active:scale-95"
+                                title="تعديل البيانات الشخصية"
+                              >
+                                <Edit3 className="w-3.5 h-3.5 text-maroon-800" />
+                                <span>تعديل</span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               disabled={roleUpdatingId === item.id}
@@ -1839,6 +1883,7 @@ https://st-john-church-service-rust.vercel.app/
       {editingProfileUser && (
         <ServantProfileEditModal
           targetUser={editingProfileUser}
+          currentUser={user}
           onClose={() => setEditingProfileUser(null)}
           onSaved={(updatedUser) => {
             if (updatedUser?.id === user?.id && onUpdateUser) {

@@ -12,6 +12,7 @@ import StudentExams from './student/StudentExams';
 import StudentTasks from './student/StudentTasks';
 import StageRegulationsModal from './common/StageRegulationsModal';
 import UserProfileModal from './common/UserProfileModal';
+import IncompleteProfileBanner from './common/IncompleteProfileBanner';
 import AppSupportToolsDrawerSection from './common/AppSupportToolsDrawerSection';
 import { triggerServerPush, registerServiceWorkerAndSubscribe } from '../services/webPushService';
 import { genesisQuizPart3Data } from '../data/genesisQuizPart3Data';
@@ -61,6 +62,7 @@ export default function StudentDashboard({ user, onLogout, onUpdateUser, externa
 
   const [showRegulationsModal, setShowRegulationsModal] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
+  const [isProfileBannerDismissed, setIsProfileBannerDismissed] = useState(false);
   const [previewPhotoModal, setPreviewPhotoModal] = useState(null);
   const [isWithinTime, setIsWithinTime] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -1106,6 +1108,14 @@ export default function StudentDashboard({ user, onLogout, onUpdateUser, externa
           <span>التاسكات</span>
         </button>
       </div>
+
+      {/* Incomplete Profile Reminder Banner for Students */}
+      <IncompleteProfileBanner
+        user={user}
+        dismissed={isProfileBannerDismissed}
+        onDismiss={() => setIsProfileBannerDismissed(true)}
+        onOpenProfile={() => setShowProfileModal(true)}
+      />
 
       {/* Prominent Active Formal Exam Banner */}
       {primaryOpenExam && activeTab !== 'exams' && (
