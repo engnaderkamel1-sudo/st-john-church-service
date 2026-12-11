@@ -8,6 +8,13 @@ import { db } from '../../firebase';
 import { collection, onSnapshot, doc, setDoc, updateDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
 import ServantRetroTaskModal, { toEnglishDigits } from './ServantRetroTaskModal';
 
+const getSubmissionScore = (sub) => {
+  if (!sub) return 0;
+  if (sub.finalScore !== undefined && sub.finalScore !== null) return Number(sub.finalScore) || 0;
+  if (sub.score !== undefined && sub.score !== null) return Number(sub.score) || 0;
+  return Number(sub.autoScore) || 0;
+};
+
 export default function ServantTasksTotals({
   allUsers = [],
   createdExams = [],
@@ -113,8 +120,8 @@ export default function ServantTasksTotals({
       if (!sub.userId || !sub.examId) return;
       if (!map[sub.userId]) map[sub.userId] = {};
       const cur = map[sub.userId][sub.examId];
-      const curScore = cur ? (cur.score ?? cur.autoScore ?? 0) : -1;
-      const newScore = sub.score ?? sub.autoScore ?? 0;
+      const curScore = cur ? getSubmissionScore(cur) : -1;
+      const newScore = getSubmissionScore(sub);
       // In case of multiple submissions, keep the one with higher score or manual servant entry
       if (!cur || sub.isManualServantEntry || newScore > curScore) {
         map[sub.userId][sub.examId] = sub;
@@ -184,7 +191,7 @@ export default function ServantTasksTotals({
       const rate = eligibleStudents.length > 0 ? Math.round((solvedCount / eligibleStudents.length) * 100) : 0;
       
       const avgScore = solvedCount > 0 
-        ? (solvedList.reduce((acc, s) => acc + (submissionsMap[s.id][task.id].autoScore || 0), 0) / solvedCount).toFixed(1)
+        ? (solvedList.reduce((acc, s) => acc + getSubmissionScore(submissionsMap[s.id][task.id]), 0) / solvedCount).toFixed(1)
         : 0;
 
       return {
@@ -215,7 +222,7 @@ export default function ServantTasksTotals({
 
     const subKey = `${student.id}_${task.id}`;
     const existingSub = submissionsMap[student.id]?.[task.id];
-    const prevScore = existingSub ? (existingSub.score ?? existingSub.autoScore ?? 0) : 0;
+    const prevScore = existingSub ? getSubmissionScore(existingSub) : 0;
     const diff = clamped - prevScore;
 
     setCellSaving(true);
@@ -232,6 +239,7 @@ export default function ServantTasksTotals({
         userPhone: student.phone || '',
         score: clamped,
         autoScore: clamped,
+        finalScore: clamped,
         totalScore: maxScore,
         type: 'manual_weekly_entry',
         isManualServantEntry: true,
@@ -267,7 +275,7 @@ export default function ServantTasksTotals({
     if (!window.confirm(`هل أنت متأكد من مسح درجة ${student.fullName || 'الطالب'} في هذا التاسك؟`)) return;
 
     setCellSaving(true);
-    const prevScore = existingSub.score ?? existingSub.autoScore ?? 0;
+    const prevScore = getSubmissionScore(existingSub);
     try {
       const subRef = doc(db, 'exam_submissions', existingSub.id || `${student.id}_${task.id}`);
       await deleteDoc(subRef);
@@ -313,7 +321,7 @@ export default function ServantTasksTotals({
 
       const taskScores = currentStageTasks.map(t => {
         const sub = submissionsMap[st.id]?.[t.id];
-        return sub ? `${sub.autoScore || 0}/${t.totalScore || 20}` : 'لم يحل';
+        return sub ? `${getSubmissionScore(sub)}/${t.totalScore || 20}` : 'لم يحل';
       });
 
       return [
@@ -712,7 +720,7 @@ export default function ServantTasksTotals({
                                   student: st,
                                   task: t,
                                   currentSub: sub,
-                                  scoreInput: sub.score ?? sub.autoScore ?? 0
+                                  scoreInput: getSubmissionScore(sub)
                                 })}
                                 className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[10px] font-black font-mono border transition-all cursor-pointer shadow-xs active:scale-95 ${
                                   isOnline 
@@ -726,7 +734,7 @@ export default function ServantTasksTotals({
                                 ) : (
                                   <Edit3 className="w-3 h-3 text-indigo-600" />
                                 )}
-                                <span>{sub.score ?? sub.autoScore ?? 0}/{t.totalScore || 20}</span>
+                                <span>{getSubmissionScore(sub)}/{t.totalScore || 20}</span>
                               </button>
                             ) : (
                               <button

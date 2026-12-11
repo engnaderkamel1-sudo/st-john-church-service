@@ -5,11 +5,11 @@
  */
 export const genesisFinalExamData = {
   id: 'exam_genesis_final_2026',
-  title: 'امتحان سفر التكوين',
+  title: 'تاسك سفر التكوين كامل',
   subject: 'كتاب مقدس',
   grade: 'common_hall',
-  type: 'formal_exam',
-  status: 'draft', // مسودة مغلقة حتى التفعيل من لوحة الخادم
+  type: 'online_quiz',
+  status: 'closed', // مغلق للطلبة ويظهر في أرشيف التاسكات وإجماليات الدرجات
   durationMinutes: 0,
   hideDuration: true, // عدم إظهار خانة الزمن
   openAt: '2026-12-04T10:30:00+02:00', // الجمعة 4 ديسمبر 2026 الساعة 10:30 صباحاً بتوقيت مصر

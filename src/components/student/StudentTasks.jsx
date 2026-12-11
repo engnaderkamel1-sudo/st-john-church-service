@@ -2,8 +2,9 @@ import React, { useState } from 'react';
 import { 
   CheckSquare, CheckCircle, Clock, Calendar, Send, 
   HelpCircle, AlertCircle, BookOpen, Trophy, ArrowRight, Eye, ChevronDown, ChevronUp,
-  Save, Edit3, RotateCcw
+  Save, Edit3, RotateCcw, Award
 } from 'lucide-react';
+import { formatExamAnswerValue } from '../../services/geminiService';
 
 export default function StudentTasks({
   user,
@@ -102,6 +103,22 @@ export default function StudentTasks({
   const handleUpdateAnswer = (questionId, value) => {
     setTaskAnswers(prev => {
       const next = { ...prev, [questionId]: value };
+      if (!isPracticeMode && activeTask) {
+        saveDraftAnswers(activeTask.id, next);
+      }
+      return next;
+    });
+  };
+
+  const handleUpdateBlankAnswer = (questionId, blankIdx, value) => {
+    setTaskAnswers(prev => {
+      const prevObj = prev[questionId] && typeof prev[questionId] === 'object' && !Array.isArray(prev[questionId])
+        ? prev[questionId]
+        : {};
+      const next = {
+        ...prev,
+        [questionId]: { ...prevObj, [`blank_${blankIdx}`]: value }
+      };
       if (!isPracticeMode && activeTask) {
         saveDraftAnswers(activeTask.id, next);
       }
@@ -325,22 +342,41 @@ export default function StudentTasks({
                         </div>
 
                         {completed ? (
-                          <div className="flex items-center gap-2">
-                            <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs px-3.5 py-1.5 rounded-xl font-black flex items-center gap-1.5">
-                              <CheckCircle className="w-4 h-4 text-emerald-600" />
-                              <span>تم التسليم بنجاح ✓</span>
-                            </div>
-                            {completed.answers && (
-                              <button
-                                type="button"
-                                onClick={() => setViewingAnswersTaskId(isViewingAnswers ? null : task.id)}
-                                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200 transition-colors"
-                                title="مراجعة إجاباتي"
-                              >
-                                {isViewingAnswers ? <ChevronUp className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                              </button>
-                            )}
-                          </div>
+                          (() => {
+                            const isApproved = Boolean(
+                              completed.isApproved === true ||
+                              (!completed.requiresApproval && completed.gradingStatus !== 'pending_ai' && completed.gradingStatus !== 'ai_graded')
+                            );
+                            const finalScore = completed.finalScore ?? completed.score ?? completed.autoScore ?? 0;
+                            const hasScore = completed.finalScore !== undefined || completed.score !== undefined || completed.autoScore !== undefined;
+                            return (
+                              <div className="flex flex-wrap items-center gap-2">
+                                {isApproved ? (
+                                  <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs px-3.5 py-1.5 rounded-xl font-black flex items-center gap-1.5">
+                                    {hasScore ? <Award className="w-4 h-4 text-emerald-600" /> : <CheckCircle className="w-4 h-4 text-emerald-600" />}
+                                    <span>{hasScore ? `النتيجة: ${finalScore} / ${totalScore}` : 'تم التسليم بنجاح ✓'}</span>
+                                  </div>
+                                ) : (
+                                  <div className="bg-amber-50 border border-amber-200 text-amber-900 text-xs px-3.5 py-1.5 rounded-xl font-black flex items-center gap-1.5">
+                                    <Clock className="w-4 h-4 text-amber-600" />
+                                    <span>تم التسليم ✓ — بانتظار المراجعة</span>
+                                  </div>
+                                )}
+                                {completed.answers && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setViewingAnswersTaskId(isViewingAnswers ? null : task.id)}
+                                    className="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                                    title="مراجعة إجاباتي"
+                                  >
+                                    <Eye className="w-3.5 h-3.5 text-maroon-800" />
+                                    <span>إجاباتي</span>
+                                    {isViewingAnswers ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })()
                         ) : (
                           <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2">
                             <span className="bg-amber-50 text-amber-900 border border-amber-200 text-xs px-3 py-1.5 rounded-xl font-bold flex items-center gap-1">
@@ -364,20 +400,46 @@ export default function StudentTasks({
                         <div className="pt-3 border-t border-slate-200 space-y-2 text-xs animate-in fade-in">
                           <span className="text-[11px] font-black text-slate-700 block">إجاباتك المسجلة:</span>
                           {task.questions.map((q, qIdx) => {
-                            const studentAns = completed.answers?.[q.id];
-                            const isCorrect = studentAns === q.correctAnswer;
+                            const maxPts = Number(q.points) || 1;
+                            const studentAnsText = formatExamAnswerValue(completed.answers?.[q.id]);
+                            const qScore = completed.questionScores?.[q.id] ?? (
+                              (q.type === 'mcq' || q.type === 'multiple_choice' || q.type === 'true_false')
+                                ? (studentAnsText === String(q.correctAnswer || '').trim() ? maxPts : 0)
+                                : null
+                            );
+                            const isCorrect = qScore !== null ? qScore >= maxPts : studentAnsText === String(q.correctAnswer || '').trim();
+                            const isPartial = qScore !== null && qScore > 0 && qScore < maxPts;
+                            const feedback = completed.servantNotes?.[q.id] || completed.aiEvaluation?.[q.id]?.feedback;
+
                             return (
-                              <div key={q.id} className="p-2.5 rounded-xl bg-white border border-slate-200 space-y-1">
-                                <div className="flex items-center justify-between font-bold">
+                              <div key={q.id || `rev_${qIdx}`} className="p-2.5 rounded-xl bg-white border border-slate-200 space-y-1.5">
+                                <div className="flex items-start justify-between gap-2 font-bold">
                                   <span>س {qIdx + 1}: {q.questionText}</span>
-                                  <span className={isCorrect ? 'text-emerald-700' : 'text-rose-700'}>
-                                    {isCorrect ? '✓ صحيح' : '✗ غير صحيح'}
-                                  </span>
+                                  {qScore !== null ? (
+                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
+                                      isCorrect ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                      : isPartial ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                                      : 'bg-rose-50 text-rose-700 border border-rose-200'
+                                    }`}>
+                                      {qScore} / {maxPts}
+                                    </span>
+                                  ) : (
+                                    <span className={isCorrect ? 'text-emerald-700 shrink-0' : 'text-rose-700 shrink-0'}>
+                                      {isCorrect ? '✓ صحيح' : '✗ غير صحيح'}
+                                    </span>
+                                  )}
                                 </div>
-                                <div className="text-[11px] text-slate-600 flex items-center gap-3">
-                                  <span>إجابتك: <strong>{studentAns || 'لم يجب'}</strong></span>
-                                  <span>الإجابة النموذجية: <strong className="text-emerald-800">{q.correctAnswer}</strong></span>
+                                <div className="text-[11px] text-slate-600 flex flex-wrap items-center gap-x-3 gap-y-1">
+                                  <span>إجابتك: <strong className="text-slate-900">{studentAnsText || 'لم يجب'}</strong></span>
+                                  {q.correctAnswer && (
+                                    <span>الإجابة النموذجية: <strong className="text-emerald-800">{q.correctAnswer}</strong></span>
+                                  )}
                                 </div>
+                                {feedback && (
+                                  <div className="text-[11px] text-indigo-900 bg-indigo-50/70 border border-indigo-100 rounded-lg px-2 py-1">
+                                    <strong>ملاحظة التصحيح:</strong> {feedback}
+                                  </div>
+                                )}
                               </div>
                             );
                           })}
@@ -393,7 +455,7 @@ export default function StudentTasks({
       ) : (
         /* Taking Task Form Screen */
         (() => {
-          const currentAnsweredCount = (activeTask.questions || []).filter(q => Boolean(taskAnswers[q.id])).length;
+          const currentAnsweredCount = (activeTask.questions || []).filter(q => Boolean(formatExamAnswerValue(taskAnswers[q.id]))).length;
           const currentTotalCount = activeTask.questions?.length || 0;
 
           return (
@@ -552,7 +614,7 @@ export default function StudentTasks({
                           السؤال {idx + 1}
                         </span>
                         <span className="text-[10px] bg-slate-200 text-slate-700 px-2 py-0.5 rounded-full">
-                          {q.type === 'true_false' ? 'صح أو خطأ' : q.type === 'essay' ? 'سؤال مقالي' : 'اختيار متعدد'}
+                          {q.type === 'true_false' ? 'صح أو خطأ' : q.type === 'fill_blank' ? 'أكمل الفراغ' : q.type === 'essay' ? 'سؤال مقالي' : 'اختيار متعدد'}
                         </span>
                       </div>
 
@@ -613,6 +675,36 @@ export default function StudentTasks({
                             </label>
                           ))}
                         </div>
+                      )}
+
+                      {/* Fill in the blanks */}
+                      {q.type === 'fill_blank' && (
+                        (q.blanksCount || 1) > 1 ? (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                            {Array.from({ length: q.blanksCount || 1 }).map((_, bIdx) => (
+                              <div key={bIdx} className="space-y-1">
+                                <label className="block text-[11px] font-bold text-slate-600">
+                                  {(q.blankLabels && q.blankLabels[bIdx]) || `الفراغ ${bIdx + 1}`}
+                                </label>
+                                <input
+                                  type="text"
+                                  placeholder="اكتب الإجابة..."
+                                  value={(taskAnswers[q.id] && typeof taskAnswers[q.id] === 'object' ? taskAnswers[q.id][`blank_${bIdx}`] : '') || ''}
+                                  onChange={(e) => handleUpdateBlankAnswer(q.id, bIdx, e.target.value)}
+                                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-xs text-slate-800 font-bold focus:outline-none focus:border-maroon-800"
+                                />
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <input
+                            type="text"
+                            placeholder="اكتب الإجابة هنا..."
+                            value={typeof taskAnswers[q.id] === 'string' ? taskAnswers[q.id] : ''}
+                            onChange={(e) => handleUpdateAnswer(q.id, e.target.value)}
+                            className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-800 font-bold focus:outline-none focus:border-maroon-800"
+                          />
+                        )
                       )}
 
                       {/* Essay */}
