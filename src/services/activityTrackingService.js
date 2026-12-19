@@ -157,6 +157,7 @@ export async function recordUserSession(currentUser, customAction = 'session_ope
  */
 export async function sendPresenceHeartbeat(currentUser) {
   if (!currentUser || !currentUser.id || !db) return;
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
   const userId = currentUser.id;
 
   try {
@@ -167,7 +168,7 @@ export async function sendPresenceHeartbeat(currentUser) {
     } catch (eStorage) {}
 
     const now = Date.now();
-    const minIntervalMs = 120 * 1000; // دقيقتان كحد أدنى لمنع كثرة الطلبات
+    const minIntervalMs = 240 * 1000; // 4 دقائق كحد أدنى لمنع كثرة الطلبات
     if (lastBeat > 0 && (now - lastBeat < minIntervalMs)) {
       return;
     }
@@ -262,7 +263,7 @@ export function getRelativeActivityInfo(user) {
   const diffHours = Math.floor(diffMins / 60);
   const diffDays = Math.floor(diffHours / 24);
 
-  if (diffMins < 5) {
+  if (diffMins < 6) {
     return { isOnline: true, text: 'متواجد الآن 🟢' };
   }
   if (diffMins < 60) {

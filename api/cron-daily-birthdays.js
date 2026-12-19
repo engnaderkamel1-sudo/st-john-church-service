@@ -201,8 +201,8 @@ export default async function handler(req, res) {
           title,
           body: desc,
           url: '/?tab=birthdays_hub',
-          icon: '/icons/icon-192x192.png',
-          badge: '/icons/icon-192x192.png',
+          icon: '/church_logo.jpg',
+          badge: '/church_logo.jpg',
           tag: `bday-${windowType}-${u.id}-${u.targetYear}`
         });
 
@@ -223,8 +223,8 @@ export default async function handler(req, res) {
           title: `🎉 كل سنة وأنت طيب يا ${u.fullName.split(' ')[0]}! 🎂`,
           body: 'أسرة إعداد الخدام تهنئك بعيد ميلادك، وتتمنى لك عاماً مباركاً ومثمراً في النعمة والقامة والبركة ✝️',
           url: '/',
-          icon: '/icons/icon-192x192.png',
-          badge: '/icons/icon-192x192.png',
+          icon: '/church_logo.jpg',
+          badge: '/church_logo.jpg',
           tag: `bday-personal-${u.id}-${u.targetYear}`
         });
 

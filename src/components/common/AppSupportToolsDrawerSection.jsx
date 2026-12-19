@@ -150,6 +150,7 @@ export default function AppSupportToolsDrawerSection({ user, onCloseDrawer }) {
       {isAppAdmin && (
         <UpdatesChangelogModal
           isOpen={showUpdatesModal}
+          currentUser={user}
           onClose={() => {
             setShowUpdatesModal(false);
             onCloseDrawer?.();

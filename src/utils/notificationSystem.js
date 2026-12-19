@@ -59,8 +59,8 @@ export function triggerBrowserNotification(title, options = {}) {
   if (Notification.permission !== 'granted') return;
 
   const defaultOptions = {
-    icon: '/icons/icon-192x192.png',
-    badge: '/icons/icon-192x192.png',
+    icon: '/church_logo.jpg',
+    badge: '/church_logo.jpg',
     dir: 'rtl',
     lang: 'ar',
     ...options

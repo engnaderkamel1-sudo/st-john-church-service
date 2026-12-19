@@ -52,8 +52,8 @@ async function sendWebPushToSubs(subs, title, body, tag) {
     title,
     body,
     url: '/',
-    icon: '/icons/icon-192x192.png',
-    badge: '/icons/icon-192x192.png',
+    icon: '/church_logo.jpg',
+    badge: '/church_logo.jpg',
     tag
   });
 

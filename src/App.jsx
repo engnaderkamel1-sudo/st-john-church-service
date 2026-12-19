@@ -408,8 +408,9 @@ export default function App() {
     sendPresenceHeartbeat(currentUser);
 
     const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       sendPresenceHeartbeat(currentUser);
-    }, 2.5 * 60 * 1000);
+    }, 5 * 60 * 1000);
 
     return () => {
       cancelled = true;
@@ -1033,7 +1034,7 @@ export default function App() {
       />
 
       {/* Auto Update Watcher for all users */}
-      <AutoUpdateWatcher />
+      <AutoUpdateWatcher currentUser={currentUser} />
 
       {/* Full-Screen Image Lightbox Preview Modal */}
       {previewModalImage && (

@@ -1,117 +1,29 @@
 import React, { useState } from 'react';
-import { X, Rocket, RefreshCw, CheckCircle2, Search, ExternalLink, Calendar, GitCommit } from 'lucide-react';
+import { X, Rocket, RefreshCw, CheckCircle2, Search, Calendar, Radio, AlertCircle } from 'lucide-react';
+import { UPDATES_CHANGELOG } from '../../data/updatesChangelog';
+import {
+  LOCAL_APP_VERSION,
+  LOCAL_BUILD_TIME,
+  LOCAL_COMMIT_MSG,
+  LOCAL_COMMIT_SHA,
+  clearAppCachesAndReload,
+  fetchServerVersionInfo,
+  isRemoteBuildNewer,
+  publishAppVersionToFirestore,
+} from '../../utils/appVersion';
 
-export default function UpdatesChangelogModal({ isOpen, onClose }) {
+export default function UpdatesChangelogModal({ isOpen, onClose, currentUser = null }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [isChecking, setIsChecking] = useState(false);
+  const [isBroadcasting, setIsBroadcasting] = useState(false);
   const [checkResult, setCheckResult] = useState('');
+  const [checkStatus, setCheckStatus] = useState('idle');
 
   if (!isOpen) return null;
 
-  // Recent system updates list (Curated changelog of major enhancements)
-  const updatesList = [
-    {
-      version: 'v2.7.1',
-      date: '2026-10-19 13:10',
-      title: 'إصلاح منظومة الإشعارات: التوقيت النسبي الحقيقي وإلغاء تنبيهات الطلبات المعتمدة',
-      details: 'حساب الوقت النسبي اللحظي الدقيق لكافة التنبيهات بدلاً من الكلمة الثابتة، حذف إشعارات طلبات الانضمام تلقائياً فور الاعتماد أو الرفض، وتطهير ذاتي لعدم تكرار التنبيهات القديمة عند فتح التطبيق.'
-    },
-    {
-      version: 'v2.7.0',
-      date: '2026-10-19 12:30',
-      title: 'كشف رصد ومتابعة حل التاسكات الأسبوعية والرصد التراجعي للأسابيع السابقة',
-      details: 'تحويل كشف التاسكات لشيت رصد تفاعلي يجمع بين حلول التطبيق التلقائية والرصد اليدوي للأسابيع السابقة بلمسة واحدة، نافذة رصد سريع للأسابيع السابقة (ServantRetroTaskModal)، تعديل درجات الخلايا المباشر ومزامنة نقاط التميز تلقائياً.'
-    },
-    {
-      version: 'v2.6.0',
-      date: '2026-10-16 23:15',
-      title: 'شيت إجماليات وتاسكات المخدومين الشامل وتعديل المسابقات',
-      details: 'إضافة جدول متابعة وتاسكات المخدومين الشامل (ServantTasksTotals)، إمكانية تعديل وحفظ مسودات الامتحانات والمسابقات المنشورة مسبقاً، وإظهار تفاصيل ورصد تسليمات كل مخدوم.'
-    },
-    {
-      version: 'v2.5.5',
-      date: '2026-10-16 23:09',
-      title: 'تكبير صور المخدومين (Lightbox)، تواريخ الالتحاق، وتنبيه الافتقاد',
-      details: 'إضافة نافذة تكبير صور المخدومين عالية الدقة بنقرة واحدة، تحديد تاريخ بدء الحضور بالخدمة عند الاعتماد وداخل ملف المخدوم، احتساب نسبة الحضور الفعلية بعدد الجمعات المنقضية، وتنبيه افتقاد فوري لمن تغيب جمعتين متتاليتين مع أزرار اتصال وواتساب.'
-    },
-    {
-      version: 'v2.5.2',
-      date: '2026-10-16 22:59',
-      title: 'تطوير استمارة التسجيل: فحص التكرار اللحظي، إلزامية الصورة، وفصل كنيسة الاعتراف',
-      details: 'فحص فوري استباقي في الخطوة الأولى للتأكد من عدم تكرار الهاتف أو الاسم، إلزامية التقاط الصورة الشخصية، وفصل خانة كنيسة الاعتراف عن اسم أب الاعتراف لتسهيل الرصد.'
-    },
-    {
-      version: 'v2.5.0',
-      date: '2026-10-16 22:24',
-      title: 'تطبيق سياسة Zero Fake Data وتجميد النقاط الوهمية',
-      details: 'تصفير كافة الدرجات والنقاط الوهمية في كروت التقييم، وتجميد ظهور النجوم والدرجات عبر كافة واجهات التطبيق لحين إطلاق منظومة الربط المركزي المتكاملة.'
-    },
-    {
-      version: 'v2.4.8',
-      date: '2026-10-16 21:54',
-      title: 'إدارة الإشعارات الفورية وأدوات التحكم المباشر في حالات الحسابات',
-      details: 'إمكانية تحديد الإشعارات كمقروءة وحذفها، وإضافة أزرار التحكم الفوري في الحسابات (اعتماد، إيقاف مؤقت، تنشيط، وتجميد) من بطاقات الموبايل وجدول الديسكتوب.'
-    },
-    {
-      version: 'v2.4.5',
-      date: '2026-10-16 21:43',
-      title: 'كشف الحضور والإجماليات العام (Master Attendance Totals)',
-      details: 'إضافة كشف الحضور العام لأسرة إعداد خدام بولس الرسول وأليشع النبي، استخراج إحصائيات نسب الحضور القيادية لكل مرحلة، ودعم الفرز والبحث السريع.'
-    },
-    {
-      version: 'v2.4.2',
-      date: '2026-10-16 21:19',
-      title: 'نظام الحضور اليدوي المنفصل والقائمة الذكية لجمعات العام',
-      details: 'فصل شاشة تسجيل الحضور اليدوي في واجهة مستقلة متجاوبة، توليد جمعات العام الدراسي تلقائياً بدءاً من 2 أكتوبر، وإتاحة رصد الحضور الجماعي بضغطة زر واحدة.'
-    },
-    {
-      version: 'v2.4.1',
-      date: '2026-10-16 20:54',
-      title: 'هيكلة مركز إدارة المستخدمين وشارة طلبات الاعتماد اللحظية',
-      details: 'إعادة تنظيم تبويبات إدارة الحسابات والأدوار، إضافة الشارة النابضة لطلبات الاعتماد المعلقة، وتوجيه تنبيهات فورية للمشرف العام عند تسجيل أي حساب جديد.'
-    },
-    {
-      version: 'v2.4.0',
-      date: '2026-10-13 19:30',
-      title: 'إضافة أدوات سهولة الاستخدام، زر تخطي البداية، وبلاغات الأعطال',
-      details: 'إضافة زر التخطي الزجاجي لشاشة البداية، زر تثبيت PWA الذكي، نافذة اقترح ميزة جديدة، نافذة إبلاغ عن عطل فني، وبطاقة الحساب السريعة مع حصر سجلات الإدارة بالمشرف العام.'
-    },
-    {
-      version: 'v2.3.5',
-      date: '2026-10-12 18:20',
-      title: 'استوديو الذكاء الاصطناعي وتوليد الشرائح التفاعلية للـ Data Show',
-      details: 'دعم تلخيص مذكرات المسابقات واستخراج بنك الأسئلة بالـ AI مع تشغيل العرض التقديمي التفاعلي ملء الشاشة لقاعة الخدمة.'
-    },
-    {
-      version: 'v2.3.0',
-      date: '2026-10-10 16:45',
-      title: 'إدارة وتتبع أعياد ميلاد الخدام والمخدومين مع تنبيهات استباقية',
-      details: 'إضافة تبويب أعياد الميلاد القادمة، واحتساب الفارق الزمني وإرسال تنبيهات تلقائية قبل الموعد بـ ٣ أيام.'
-    },
-    {
-      version: 'v2.2.0',
-      date: '2026-10-07 14:15',
-      title: 'أرشيف النوتة الروحية لـ ١٢ شهراً وشريط مقارنة الالتزام الشهري',
-      details: 'إمكانية الرجوع للنوتة الروحية لكامل السنة وحساب الفرق الإحصائي للصلوات مقارنة بالشهر السابق.'
-    },
-    {
-      version: 'v2.1.0',
-      date: '2026-10-03 11:30',
-      title: 'نظام الحضور الذكي المزدوج (QR Code & PIN السريع)',
-      details: 'تفعيل كود الحضور المؤقت وتوليد PIN رقمي سريع من ٤ أرقام، مع دعم المزامنة دون اتصال بالإنترنت (Offline Mode).'
-    },
-    {
-      version: 'v2.0.0',
-      date: '2026-09-28 20:00',
-      title: 'معمارية المناهج المزدوجة وفصل مراجع الخدام عن المخدومين',
-      details: 'فصل تام لمناهج الطلبة عن مذكرات الخدام الخاصة، مع أزرار الإتاحة الفورية والربط الشامل بـ Google Drive.'
-    }
-  ];
-
-  // Live Vercel build info injected at compile-time
-  const liveBuildTime = typeof __APP_BUILD_TIME__ !== 'undefined' ? __APP_BUILD_TIME__ : null;
-  const liveCommitSha = typeof __APP_COMMIT_SHA__ !== 'undefined' ? __APP_COMMIT_SHA__ : null;
-  const liveCommitMsg = typeof __APP_COMMIT_MSG__ !== 'undefined' ? __APP_COMMIT_MSG__ : '';
+  const liveBuildTime = LOCAL_BUILD_TIME || null;
+  const liveCommitSha = LOCAL_COMMIT_SHA || null;
+  const liveCommitMsg = LOCAL_COMMIT_MSG || '';
 
   // Calculate relative time
   const formatRelativeTime = (dateStr) => {
@@ -144,39 +56,49 @@ export default function UpdatesChangelogModal({ isOpen, onClose }) {
   const handleCheckServer = async () => {
     setIsChecking(true);
     setCheckResult('');
+    setCheckStatus('idle');
     try {
-      const res = await fetch(`/?_chk=${Date.now()}`, {
-        cache: 'no-store',
-        headers: { 'Cache-Control': 'no-cache, no-store, must-revalidate', 'Pragma': 'no-cache' }
-      });
-      if (res.ok) {
-        setCheckResult('✓ اتصالك بالسيرفر سليم ونسخة متصفحك محدثة بالكامل.');
+      const verData = await fetchServerVersionInfo();
+      const remoteBuildTime = verData?.buildTime || verData?.updatedAt;
+      const remoteVersion = verData?.version || LOCAL_APP_VERSION;
+
+      if (isRemoteBuildNewer(remoteBuildTime)) {
+        setCheckStatus('update_available');
+        setCheckResult(`يتوفر إصدار أحدث على السيرفر (${remoteVersion}). يُرجى التحديث لتحميل أحدث نسخة.`);
       } else {
-        setCheckResult('تعذر التحقق من استجابة السيرفر.');
+        setCheckStatus('up_to_date');
+        setCheckResult(`✓ اتصالك بالسيرفر سليم ونسختك محدثة بالكامل (${remoteVersion}).`);
       }
-    } catch (err) {
-      setCheckResult('تعذر الوصول للسيرفر: تحقق من اتصال الإنترنت.');
+    } catch {
+      setCheckStatus('error');
+      setCheckResult('تعذر الوصول لملف الإصدار على السيرفر: تحقق من اتصال الإنترنت.');
     } finally {
       setIsChecking(false);
     }
   };
 
-  const handleHardRefresh = () => {
-    if ('caches' in window) {
-      caches.keys().then((names) => {
-        Promise.all(names.map((name) => caches.delete(name))).then(() => {
-          window.location.reload(true);
-        });
-      }).catch(() => {
-        window.location.reload(true);
-      });
-    } else {
-      window.location.reload(true);
+  const handleBroadcastUpdate = async () => {
+    setIsBroadcasting(true);
+    setCheckResult('');
+    setCheckStatus('idle');
+    try {
+      await publishAppVersionToFirestore(currentUser, 'admin_manual_broadcast');
+      setCheckStatus('up_to_date');
+      setCheckResult(`✓ تم بث إشعار التحديث (${LOCAL_APP_VERSION}) لجميع المستخدمين النشطين لحظياً.`);
+    } catch {
+      setCheckStatus('error');
+      setCheckResult('تعذر بث إشعار التحديث عبر فايربيز. تحقق من الاتصال.');
+    } finally {
+      setIsBroadcasting(false);
     }
   };
 
-  const filteredUpdates = updatesList.filter(item => 
-    !searchTerm || 
+  const handleHardRefresh = () => {
+    clearAppCachesAndReload();
+  };
+
+  const filteredUpdates = UPDATES_CHANGELOG.filter(item =>
+    !searchTerm ||
     item.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
     item.details.toLowerCase().includes(searchTerm.toLowerCase()) ||
     item.version.toLowerCase().includes(searchTerm.toLowerCase())
@@ -184,7 +106,7 @@ export default function UpdatesChangelogModal({ isOpen, onClose }) {
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-3.5 sm:p-5 bg-slate-950/70 backdrop-blur-xs animate-in fade-in duration-200 font-cairo text-right">
-      <div className="bg-white border border-slate-200 rounded-3xl max-w-xl w-full p-5 sm:p-6 shadow-2xl flex flex-col max-h-[90vh]">
+      <div className="bg-white border border-slate-200 rounded-3xl max-w-xl w-full p-4 sm:p-6 shadow-2xl flex flex-col max-h-[90vh]">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-100 pb-3.5 shrink-0">
           <div className="flex items-center gap-3">
@@ -192,10 +114,10 @@ export default function UpdatesChangelogModal({ isOpen, onClose }) {
               <Rocket className="w-5 h-5 text-indigo-600" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-base font-extrabold text-slate-900">سجل تحديثات المنظومة (خاص بالمشرف)</h3>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-sm sm:text-base font-extrabold text-slate-900">سجل تحديثات المنظومة (خاص بالمشرف)</h3>
                 <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800">
-                  Changelog
+                  v{LOCAL_APP_VERSION}
                 </span>
               </div>
               <p className="text-[11px] text-slate-500">تتبع حي لكافة التعديلات، الإصلاحات والميزات المضافة</p>
@@ -204,7 +126,8 @@ export default function UpdatesChangelogModal({ isOpen, onClose }) {
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition-colors cursor-pointer"
+            className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            aria-label="إغلاق"
           >
             <X className="w-4 h-4" />
           </button>
@@ -217,11 +140,11 @@ export default function UpdatesChangelogModal({ isOpen, onClose }) {
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-xs font-black text-emerald-950">
-                  النسخة السحابية النشطة حالياً (Live Deployment)
+                  النسخة السحابية النشطة حالياً
                 </span>
                 {liveCommitSha && (
                   <span className="text-[10px] font-mono font-bold bg-white/90 border border-emerald-300 text-emerald-900 px-2 py-0.5 rounded-md">
-                    Commit: {liveCommitSha}
+                    {liveCommitSha}
                   </span>
                 )}
               </div>
@@ -243,16 +166,25 @@ export default function UpdatesChangelogModal({ isOpen, onClose }) {
         </div>
 
         {/* Server Actions Bar */}
-        <div className="py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-2">
+        <div className="py-3 border-b border-slate-100 space-y-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={handleCheckServer}
-              disabled={isChecking}
+              disabled={isChecking || isBroadcasting}
               className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold border border-slate-200 transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isChecking ? 'animate-spin' : ''}`} />
               <span>{isChecking ? 'جاري الفحص...' : 'فحص السيرفر'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleBroadcastUpdate}
+              disabled={isBroadcasting || isChecking}
+              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95 disabled:opacity-50"
+            >
+              <Radio className={`w-3.5 h-3.5 ${isBroadcasting ? 'animate-pulse' : ''}`} />
+              <span>{isBroadcasting ? 'جاري البث...' : 'بث إشعار التحديث'}</span>
             </button>
             <button
               type="button"
@@ -265,7 +197,7 @@ export default function UpdatesChangelogModal({ isOpen, onClose }) {
           </div>
 
           {/* Search */}
-          <div className="relative flex-1 min-w-[140px]">
+          <div className="relative w-full">
             <input
               type="text"
               value={searchTerm}
@@ -278,9 +210,32 @@ export default function UpdatesChangelogModal({ isOpen, onClose }) {
         </div>
 
         {checkResult && (
-          <div className="mt-2.5 p-2 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold rounded-xl flex items-center gap-2 shrink-0">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span>{checkResult}</span>
+          <div
+            className={`mt-2.5 p-2.5 border text-xs font-bold rounded-xl flex items-center justify-between gap-2 shrink-0 ${
+              checkStatus === 'error'
+                ? 'bg-rose-50 border-rose-200 text-rose-800'
+                : checkStatus === 'update_available'
+                ? 'bg-amber-50 border-amber-200 text-amber-900'
+                : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              {checkStatus === 'error' ? (
+                <AlertCircle className="w-4 h-4 shrink-0" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              )}
+              <span>{checkResult}</span>
+            </div>
+            {checkStatus === 'update_available' && (
+              <button
+                type="button"
+                onClick={handleHardRefresh}
+                className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-extrabold shrink-0 cursor-pointer"
+              >
+                تحديث الآن
+              </button>
+            )}
           </div>
         )}
 

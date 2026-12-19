@@ -1,19 +1,40 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { RefreshCw, Sparkles, X, CheckCircle2 } from 'lucide-react';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { db } from '../../firebase';
+import { checkIsAppAdmin } from '../../utils/security';
+import {
+  APP_VERSION_DOC_PATH,
+  LOCAL_APP_VERSION,
+  clearAppCachesAndReload,
+  fetchServerVersionInfo,
+  isLocalBuildNewer,
+  isRemoteBuildNewer,
+  publishAppVersionToFirestore,
+} from '../../utils/appVersion';
 
 const JUST_UPDATED_KEY = 'app_just_updated_at';
 const AUTO_RELOAD_GUARD_KEY = 'app_auto_reload_guard_at';
 const LAST_ASSET_SRC_KEY = 'app_last_asset_src';
 
-export default function AutoUpdateWatcher() {
+export default function AutoUpdateWatcher({ currentUser = null }) {
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [justUpdated, setJustUpdated] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
+  const hasAutoSyncedRef = useRef(false);
+  const currentUserRef = useRef(currentUser);
+
+  useEffect(() => {
+    currentUserRef.current = currentUser;
+  }, [currentUser]);
+
+  const isAppAdmin = checkIsAppAdmin(currentUser);
 
   const applyUpdate = useCallback((isAuto = false) => {
     setIsUpdating(true);
     try {
       localStorage.setItem(JUST_UPDATED_KEY, String(Date.now()));
+      localStorage.setItem('app_version', LOCAL_APP_VERSION);
       if (isAuto) {
         localStorage.setItem(AUTO_RELOAD_GUARD_KEY, String(Date.now()));
       }
@@ -21,26 +42,7 @@ export default function AutoUpdateWatcher() {
       // ignore storage errors
     }
 
-    fetch(`/version.json?_t=${Date.now()}`, { cache: 'no-store' })
-      .then((r) => r.json())
-      .then((d) => {
-        if (d.version) localStorage.setItem('app_version', d.version);
-      })
-      .catch(() => {})
-      .finally(() => {
-        const cleanUrl = window.location.origin + window.location.pathname + '?_v=' + Date.now() + (window.location.hash || '');
-        if ('caches' in window) {
-          caches.keys().then((names) => {
-            Promise.all(names.map((name) => caches.delete(name))).then(() => {
-              window.location.href = cleanUrl;
-            });
-          }).catch(() => {
-            window.location.href = cleanUrl;
-          });
-        } else {
-          window.location.href = cleanUrl;
-        }
-      });
+    clearAppCachesAndReload();
   }, []);
 
   useEffect(() => {
@@ -53,6 +55,7 @@ export default function AutoUpdateWatcher() {
       } else if (updatedAt) {
         localStorage.removeItem(JUST_UPDATED_KEY);
       }
+      localStorage.setItem('app_version', LOCAL_APP_VERSION);
     } catch {
       // ignore storage errors
     }
@@ -74,12 +77,11 @@ export default function AutoUpdateWatcher() {
   useEffect(() => {
     const mountTime = Date.now();
 
-    // 1. Identify the current running main script & stylesheet in the DOM
+    // Detect if the browser loaded a newer hashed bundle directly on open
     const currentScript = document.querySelector('script[src*="assets/"], script[src*="src/main"]');
     const currentLink = document.querySelector('link[rel="stylesheet"][href*="assets/"]');
     const initialSrc = (currentScript ? currentScript.getAttribute('src') : '') + '|' + (currentLink ? currentLink.getAttribute('href') : '');
 
-    // Detect if the browser loaded a newer version directly on open (without going through applyUpdate)
     if (initialSrc && initialSrc.includes('assets/')) {
       try {
         const prevAssetSrc = localStorage.getItem(LAST_ASSET_SRC_KEY);
@@ -114,76 +116,60 @@ export default function AutoUpdateWatcher() {
       }
     };
 
-    // 2. Function to check server for new index.html with cache-busting
-    const checkForUpdates = async () => {
-      try {
-        const response = await fetch(`/?_updateCheck=${Date.now()}`, {
-          cache: 'no-store',
-          headers: {
-            'Cache-Control': 'no-cache, no-store, must-revalidate',
-            'Pragma': 'no-cache'
+    // 1. Single lightweight /version.json check on app startup only (production builds)
+    let cancelled = false;
+    if (import.meta.env.PROD) {
+      fetchServerVersionInfo()
+        .then((verData) => {
+          if (cancelled || !verData) return;
+          const remoteBuildTime = verData.buildTime || verData.updatedAt;
+          if (isRemoteBuildNewer(remoteBuildTime)) {
+            handleDetectedUpdate();
           }
+        })
+        .catch(() => {
+          // Silent catch: offline or transient network error
         });
+    }
 
-        if (!response.ok) return;
+    // 2. Real-time Firestore listener on service_settings/app_version (zero Vercel polling)
+    const versionDocRef = doc(db, APP_VERSION_DOC_PATH[0], APP_VERSION_DOC_PATH[1]);
+    const unsubVersion = onSnapshot(
+      versionDocRef,
+      (docSnap) => {
+        if (cancelled) return;
+        const data = docSnap.exists() ? docSnap.data() : null;
+        const remoteBuildTime = data?.buildTime || data?.updatedAt;
 
-        const htmlText = await response.text();
-        const parser = new DOMParser();
-        const doc = parser.parseFromString(htmlText, 'text/html');
-        const remoteScript = doc.querySelector('script[src*="assets/"]');
-        const remoteLink = doc.querySelector('link[rel="stylesheet"][href*="assets/"]');
-        const remoteSrc = (remoteScript ? remoteScript.getAttribute('src') : '') + '|' + (remoteLink ? remoteLink.getAttribute('href') : '');
-
-        // If a new hashed asset or stylesheet is deployed on Vercel
-        if (remoteSrc && initialSrc && remoteSrc !== initialSrc) {
-          console.log('[AutoUpdateWatcher] New version detected:', remoteSrc, 'Current:', initialSrc);
+        if (remoteBuildTime && isRemoteBuildNewer(remoteBuildTime)) {
           handleDetectedUpdate();
           return;
         }
 
-        // Secondary check: version.json
-        try {
-          const verRes = await fetch(`/version.json?_t=${Date.now()}`, { cache: 'no-store' });
-          if (verRes.ok) {
-            const verData = await verRes.json();
-            const currentLocalVer = localStorage.getItem('app_version');
-            if (currentLocalVer && verData.version && verData.version !== currentLocalVer) {
-              handleDetectedUpdate();
-            }
-          }
-        } catch {
-          // ignore
+        // Admin auto-sync: when super admin opens a newer production build, publish it once
+        if (
+          import.meta.env.PROD &&
+          isAppAdmin &&
+          !docSnap.metadata?.fromCache &&
+          !hasAutoSyncedRef.current &&
+          (!docSnap.exists() || isLocalBuildNewer(remoteBuildTime))
+        ) {
+          hasAutoSyncedRef.current = true;
+          publishAppVersionToFirestore(currentUserRef.current, 'admin_auto_sync').catch(() => {
+            hasAutoSyncedRef.current = false;
+          });
         }
-      } catch {
-        // Silent catch: network offline or minor fetch error
+      },
+      () => {
+        // Silent catch for offline / transient Firestore errors
       }
-    };
-
-    // Check on tab focus / visibility change (when user returns to the app)
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        checkForUpdates();
-      }
-    };
-
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('focus', checkForUpdates);
-
-    // Check periodically every 2 minutes
-    const interval = setInterval(checkForUpdates, 120000);
-
-    // Immediate startup check (500ms) + follow-up check (30s)
-    const initialTimer1 = setTimeout(checkForUpdates, 500);
-    const initialTimer2 = setTimeout(checkForUpdates, 30000);
+    );
 
     return () => {
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('focus', checkForUpdates);
-      clearInterval(interval);
-      clearTimeout(initialTimer1);
-      clearTimeout(initialTimer2);
+      cancelled = true;
+      unsubVersion();
     };
-  }, [applyUpdate]);
+  }, [applyUpdate, isAppAdmin]);
 
   const handleApplyUpdate = () => applyUpdate(false);
 

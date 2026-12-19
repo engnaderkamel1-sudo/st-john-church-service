@@ -48,38 +48,68 @@ export async function registerServiceWorkerAndSubscribe(user, options = {}) {
 
     if (subscription && user?.id) {
       const subJson = JSON.stringify(subscription);
+      const currentEndpoint = subscription.endpoint;
+      const shouldForceSync = Boolean(options.forceSync || options.sendWelcomePush || isNewSubscription);
+
+      const hasMatchingEndpoint = (subsList, singleSub) => {
+        const parseEndpoint = (raw) => {
+          try {
+            const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+            return parsed?.endpoint || null;
+          } catch {
+            return null;
+          }
+        };
+        const inArray = Array.isArray(subsList) && subsList.some((s) => parseEndpoint(s) === currentEndpoint);
+        const inSingle = parseEndpoint(singleSub) === currentEndpoint;
+        return inArray || (Array.isArray(subsList) && subsList.length === 0 && inSingle);
+      };
+
+      // Fast-path: skip Firestore read & write when this device's subscription is already synced
+      if (!shouldForceSync && hasMatchingEndpoint(user.pushSubscriptions, user.pushSubscription)) {
+        return subscription;
+      }
+
       const userRef = doc(db, 'users', user.id);
 
       // Save subscription supporting multiple devices (Laptop, Phone, Tablet) without overwriting
       try {
         const userSnap = await getDoc(userRef);
         let existingSubs = [];
+        let existingSingleSub = null;
         if (userSnap.exists()) {
           const userData = userSnap.data();
+          existingSingleSub = userData.pushSubscription || null;
           if (Array.isArray(userData.pushSubscriptions)) {
             existingSubs = userData.pushSubscriptions;
           }
         }
 
-        const currentEndpoint = subscription.endpoint;
-        // Keep other device subscriptions, remove existing duplicate of current endpoint
-        const filteredSubs = existingSubs.filter(s => {
-          try {
-            const parsed = typeof s === 'string' ? JSON.parse(s) : s;
-            return parsed?.endpoint && parsed.endpoint !== currentEndpoint;
-          } catch {
-            return false;
-          }
-        });
+        // Skip Firestore write if this exact subscription is already recorded and single fallback exists
+        const alreadyStoredExact =
+          existingSubs.some((s) => s === subJson) &&
+          Boolean(existingSingleSub);
 
-        filteredSubs.push(subJson);
-        const finalSubs = filteredSubs.slice(-6); // Keep up to 6 devices per servant/user
+        if (!alreadyStoredExact || isNewSubscription) {
+          // Keep other device subscriptions, remove existing duplicate of current endpoint
+          const filteredSubs = existingSubs.filter(s => {
+            try {
+              const parsed = typeof s === 'string' ? JSON.parse(s) : s;
+              return parsed?.endpoint && parsed.endpoint !== currentEndpoint;
+            } catch {
+              return false;
+            }
+          });
 
-        await updateDoc(userRef, {
-          pushSubscription: subJson, // Backward compatibility
-          pushSubscriptions: finalSubs,
-          pushUpdatedAt: new Date().toISOString()
-        });
+          filteredSubs.push(subJson);
+          const finalSubs = filteredSubs.slice(-6); // Keep up to 6 devices per servant/user
+
+          await updateDoc(userRef, {
+            pushSubscription: subJson, // Backward compatibility
+            pushSubscriptions: finalSubs,
+            pushUpdatedAt: new Date().toISOString()
+          });
+        }
       } catch (err) {
         // Fallback update
         await updateDoc(userRef, {
