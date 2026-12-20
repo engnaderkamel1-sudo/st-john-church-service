@@ -72,6 +72,7 @@ export default function StudentTasks({
 
   const nowMs = now.getTime();
   const isUpcomingTask = (q) => {
+    if (q?.status === 'upcoming' || q?.status === 'draft') return true;
     const openAtMs = parseScheduleMs(q?.openAt);
     return Boolean(openAtMs && nowMs < openAtMs);
   };

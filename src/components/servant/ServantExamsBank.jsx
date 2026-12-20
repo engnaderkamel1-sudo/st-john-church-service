@@ -245,6 +245,7 @@ export default function ServantExamsBank({
 
   const nowMs = Date.now();
   const getExamBucket = (ex) => {
+    if (ex.status === 'upcoming') return 'upcoming';
     const openAtMs = parseScheduleMs(ex.openAt);
     const closeAtMs = parseScheduleMs(ex.closeAt) || parseScheduleMs(ex.deadline);
     const graceMs = (Number(ex.graceMinutes) || 0) * 60 * 1000;
@@ -252,6 +253,7 @@ export default function ServantExamsBank({
 
     if (hardCloseMs && nowMs > hardCloseMs) return 'archive';
     if (openAtMs && nowMs < openAtMs) return 'upcoming';
+    if (ex.status === 'draft') return 'upcoming';
     if (ex.status === 'active') return 'active';
     return 'archive';
   };
@@ -358,6 +360,58 @@ export default function ServantExamsBank({
     }
   };
 
+  const isStaticBuiltInExam = (examId) =>
+    examId === genesisQuizData.id ||
+    examId === genesisQuizPart2Data.id ||
+    examId === genesisQuizPart3Data.id ||
+    examId === genesisFinalExamData.id ||
+    examId === exodusQuizPart1Data.id;
+
+  const persistExamStatus = async (exam, newStatus) => {
+    if (isStaticBuiltInExam(exam.id)) {
+      await setDoc(doc(db, 'service_exams', exam.id), {
+        ...exam,
+        status: newStatus,
+        createdBy: exam.createdBy || user?.fullName || 'الخادم المسؤول',
+        createdAt: exam.createdAt || serverTimestamp()
+      }, { merge: true });
+
+      setCreatedExams(prev => {
+        const list = prev || [];
+        const exists = list.some(e => e.id === exam.id);
+        if (exists) {
+          return list.map(e => e.id === exam.id ? { ...e, status: newStatus } : e);
+        }
+        return [{ ...exam, status: newStatus }, ...list];
+      });
+    } else {
+      await updateDoc(doc(db, 'service_exams', exam.id), { status: newStatus });
+      setCreatedExams(prev => prev.map(e => e.id === exam.id ? { ...e, status: newStatus } : e));
+    }
+  };
+
+  const handleMoveExamToUpcoming = async (exam) => {
+    if (!window.confirm('هل تريد نقل هذه المسابقة إلى تبويب «القادمة» وإخفاءها عن المخدومين حالياً؟')) return;
+    try {
+      await persistExamStatus(exam, 'upcoming');
+      setTaskTab('upcoming');
+    } catch (err) {
+      console.error('Error moving exam to upcoming:', err);
+      alert('حدث خطأ أثناء نقل المسابقة إلى القادمة.');
+    }
+  };
+
+  const handleMoveExamToArchive = async (exam) => {
+    if (!window.confirm('هل تريد نقل هذه المسابقة إلى «الأرشيف والمسابقات السابقة»؟')) return;
+    try {
+      await persistExamStatus(exam, 'closed');
+      setTaskTab('archive');
+    } catch (err) {
+      console.error('Error moving exam to archive:', err);
+      alert('حدث خطأ أثناء نقل المسابقة إلى الأرشيف.');
+    }
+  };
+
   const handleToggleExamStatus = async (exam) => {
     const isCurrentlyActive = (exam.status === 'active');
     const newStatus = isCurrentlyActive ? 'closed' : 'active';
@@ -366,33 +420,7 @@ export default function ServantExamsBank({
     if (!window.confirm(`هل تريد بالتأكيد ${actionLabel}؟`)) return;
 
     try {
-      if (
-        exam.id === genesisQuizData.id ||
-        exam.id === genesisQuizPart2Data.id ||
-        exam.id === genesisQuizPart3Data.id ||
-        exam.id === genesisFinalExamData.id ||
-        exam.id === exodusQuizPart1Data.id
-      ) {
-        // حفظ وتحديث الحالة المحددة في قاعدة البيانات بنفس المعرف الثابت لمنع أي تكرار
-        await setDoc(doc(db, 'service_exams', exam.id), {
-          ...exam,
-          status: newStatus,
-          createdBy: exam.createdBy || user?.fullName || 'الخادم المسؤول',
-          createdAt: exam.createdAt || serverTimestamp()
-        }, { merge: true });
-
-        setCreatedExams(prev => {
-          const list = prev || [];
-          const exists = list.some(e => e.id === exam.id);
-          if (exists) {
-            return list.map(e => e.id === exam.id ? { ...e, status: newStatus } : e);
-          }
-          return [{ ...exam, status: newStatus }, ...list];
-        });
-      } else {
-        await updateDoc(doc(db, 'service_exams', exam.id), { status: newStatus });
-        setCreatedExams(prev => prev.map(e => e.id === exam.id ? { ...e, status: newStatus } : e));
-      }
+      await persistExamStatus(exam, newStatus);
 
       // If opened/activated, send notifications and Web Push unless suppressed
       if (newStatus === 'active' && !exam.suppressPublishNotification) {
@@ -783,6 +811,11 @@ export default function ServantExamsBank({
                           <span className="w-2 h-2 rounded-full bg-emerald-600 animate-pulse"></span>
                           <span>مفتوحة للطلبة</span>
                         </>
+                      ) : ex.status === 'upcoming' ? (
+                        <>
+                          <Clock className="w-3.5 h-3.5 text-amber-700" />
+                          <span>في القادمة</span>
+                        </>
                       ) : (
                         <>
                           <Lock className="w-3.5 h-3.5 text-amber-700" />
@@ -790,6 +823,29 @@ export default function ServantExamsBank({
                         </>
                       )}
                     </button>
+
+                    {/* Move to Upcoming / Archive Button */}
+                    {getExamBucket(ex) !== 'upcoming' ? (
+                      <button
+                        type="button"
+                        onClick={() => handleMoveExamToUpcoming(ex)}
+                        className="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer active:scale-95"
+                        title="نقل هذه المسابقة إلى تبويب القادمة وإخفاؤها عن المخدومين"
+                      >
+                        <Clock className="w-3.5 h-3.5 text-amber-700" />
+                        <span>نقل للقادمة</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleMoveExamToArchive(ex)}
+                        className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-xs font-bold flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer active:scale-95"
+                        title="نقل هذه المسابقة إلى الأرشيف والمسابقات السابقة"
+                      >
+                        <Lock className="w-3.5 h-3.5 text-slate-600" />
+                        <span>نقل للأرشيف</span>
+                      </button>
+                    )}
 
                     {/* Preview Task Button */}
                     <button
