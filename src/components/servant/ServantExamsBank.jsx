@@ -13,7 +13,7 @@ import { genesisQuizPart2Data } from '../../data/genesisQuizPart2Data';
 import { genesisQuizPart3Data } from '../../data/genesisQuizPart3Data';
 import { genesisFinalExamData } from '../../data/genesisFinalExamData';
 import { exodusQuizPart1Data } from '../../data/exodusQuizPart1Data';
-import { formatCairoDateTime } from '../../utils/examSchedule';
+import { formatCairoDateTime, parseScheduleMs } from '../../utils/examSchedule';
 import { triggerServerPush } from '../../services/webPushService';
 
 export default function ServantExamsBank({
@@ -86,7 +86,7 @@ export default function ServantExamsBank({
   const [newExamTitle, setNewExamTitle] = useState('');
   const [newExamSubject, setNewExamSubject] = useState('');
   const [newExamDuration, setNewExamDuration] = useState('20');
-  const [taskTab, setTaskTab] = useState('active'); // 'active' (المسابقات النشطة) | 'archive' (الأرشيف والسابقة)
+  const [taskTab, setTaskTab] = useState('active'); // 'active' (المسابقات النشطة) | 'upcoming' (القادمة) | 'archive' (الأرشيف / السابقة)
 
   // Paper / Offline Exam State
   const [paperSubject, setPaperSubject] = useState('');
@@ -243,9 +243,28 @@ export default function ServantExamsBank({
     (selectedGrade === 'second' && (ex.grade === 'cycle_1' || ex.grade === 'common_hall' || ex.grade === 'first'))
   );
 
-  const activeExamsList = currentGradeExams.filter(ex => ex.status === 'active');
-  const archiveExamsList = currentGradeExams.filter(ex => ex.status !== 'active');
-  const displayedExams = taskTab === 'active' ? activeExamsList : archiveExamsList;
+  const nowMs = Date.now();
+  const getExamBucket = (ex) => {
+    const openAtMs = parseScheduleMs(ex.openAt);
+    const closeAtMs = parseScheduleMs(ex.closeAt) || parseScheduleMs(ex.deadline);
+    const graceMs = (Number(ex.graceMinutes) || 0) * 60 * 1000;
+    const hardCloseMs = closeAtMs ? closeAtMs + graceMs : null;
+
+    if (hardCloseMs && nowMs > hardCloseMs) return 'archive';
+    if (openAtMs && nowMs < openAtMs) return 'upcoming';
+    if (ex.status === 'active') return 'active';
+    return 'archive';
+  };
+
+  const activeExamsList = currentGradeExams.filter(ex => getExamBucket(ex) === 'active');
+  const upcomingExamsList = currentGradeExams.filter(ex => getExamBucket(ex) === 'upcoming');
+  const archiveExamsList = currentGradeExams.filter(ex => getExamBucket(ex) === 'archive');
+  const displayedExams =
+    taskTab === 'active'
+      ? activeExamsList
+      : taskTab === 'upcoming'
+      ? upcomingExamsList
+      : archiveExamsList;
 
   const handleAddQuestionSubmit = async (e) => {
     e.preventDefault();
@@ -427,8 +446,8 @@ export default function ServantExamsBank({
 
   return (
     <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
+      <div className="flex items-center border-b border-slate-100 pb-3">
+        <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0 w-full">
           <button
             onClick={() => setExamSubSection('assign')}
             className={`text-xs px-3.5 py-2 rounded-xl font-bold transition-all shrink-0 ${
@@ -464,18 +483,6 @@ export default function ServantExamsBank({
             <span>رصد درجات امتحان ورقي 📝</span>
           </button>
         </div>
-
-        <button
-          type="button"
-          onClick={() => {
-            setEditingQuiz(null);
-            setShowQuickQuizModal(true);
-          }}
-          className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-600 via-amber-500 to-gold-500 hover:from-amber-700 hover:to-amber-600 text-maroon-950 font-black text-xs shadow-xs flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer shrink-0"
-        >
-          <Sparkles className="w-4 h-4 text-maroon-950" />
-          <span>+ إنشاء مسابقة سريعة (من صورة أو ملف أو Google Form) 📝✨</span>
-        </button>
       </div>
 
       {examSubSection === 'bank' && (
@@ -618,7 +625,7 @@ export default function ServantExamsBank({
             </button>
           </div>
 
-          {/* Active / Archive Sub-Tabs */}
+          {/* Active / Upcoming / Archive Sub-Tabs */}
           <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto">
             <button
               type="button"
@@ -630,11 +637,29 @@ export default function ServantExamsBank({
               }`}
             >
               <span className={`w-2 h-2 rounded-full ${taskTab === 'active' ? 'bg-white animate-pulse' : 'bg-emerald-600'}`}></span>
-              <span>المسابقات النشطة (الحالية)</span>
+              <span>المسابقات النشطة</span>
               <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
                 taskTab === 'active' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
               }`}>
                 {activeExamsList.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTaskTab('upcoming')}
+              className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs font-black transition-all flex items-center gap-2 cursor-pointer shrink-0 ${
+                taskTab === 'upcoming'
+                  ? 'bg-amber-600 text-white shadow-xs'
+                  : 'bg-slate-100 text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Clock className="w-3.5 h-3.5" />
+              <span>القادمة</span>
+              <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
+                taskTab === 'upcoming' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
+              }`}>
+                {upcomingExamsList.length}
               </span>
             </button>
 
@@ -663,11 +688,15 @@ export default function ServantExamsBank({
               <p className="text-xs font-bold text-slate-700">
                 {taskTab === 'active'
                   ? 'لا توجد مسابقات نشطة حالياً لهذه المرحلة.'
+                  : taskTab === 'upcoming'
+                  ? 'لا توجد مسابقات قادمة مجدولة حالياً.'
                   : 'أرشيف المسابقات فارغ حالياً.'}
               </p>
               <p className="text-[11px] text-slate-400 mt-1">
                 {taskTab === 'active'
-                  ? 'يمكنك تفعيل مسابقة من الأرشيف أو إنشاء وتكليف مسابقة جديدة للمرحلة.'
+                  ? 'يمكنك تفعيل مسابقة من الأرشيف أو تجهيز تاسك جديد للمرحلة.'
+                  : taskTab === 'upcoming'
+                  ? 'أي مسابقة يتم تحديد تاريخ فتح مستقبلي لها ستظهر هنا حتى يحين موعدها.'
                   : 'أي مسابقة يتم إيقافها أو انتهاء مدتها ستظهر في هذا الأرشيف تلقائياً.'}
               </p>
             </div>

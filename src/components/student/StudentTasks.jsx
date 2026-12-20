@@ -5,6 +5,7 @@ import {
   Save, Edit3, RotateCcw, Award
 } from 'lucide-react';
 import { formatExamAnswerValue } from '../../services/geminiService';
+import { parseScheduleMs } from '../../utils/examSchedule';
 
 export default function StudentTasks({
   user,
@@ -69,13 +70,27 @@ export default function StudentTasks({
     return 0;
   };
 
+  const nowMs = now.getTime();
+  const isUpcomingTask = (q) => {
+    const openAtMs = parseScheduleMs(q?.openAt);
+    return Boolean(openAtMs && nowMs < openAtMs);
+  };
+  const isPastCloseTask = (q) => {
+    const closeAtMs = parseScheduleMs(q?.closeAt) || parseScheduleMs(q?.deadline);
+    if (!closeAtMs) return false;
+    const graceMs = (Number(q?.graceMinutes) || 0) * 60 * 1000;
+    return nowMs > closeAtMs + graceMs;
+  };
+
   // Separate tasks into Active (Current) vs Past (Archive) - sorted newest first
+  // Upcoming tasks (openAt in the future) stay completely hidden from students
   const activeTasksList = (allQuizzes || []).filter(q => {
     if (!q) return false;
     const isCompleted = Boolean(completedTasks && completedTasks[q.id]);
     if (isCompleted) return false;
+    if (isUpcomingTask(q)) return false;
     if (q.status !== 'active') return false;
-    if (q.deadline && new Date(q.deadline) < now) return false;
+    if (isPastCloseTask(q)) return false;
     return true;
   }).sort((a, b) => getQuizTime(b) - getQuizTime(a));
 
@@ -83,8 +98,9 @@ export default function StudentTasks({
     if (!q) return false;
     const isCompleted = Boolean(completedTasks && completedTasks[q.id]);
     if (isCompleted) return true;
+    if (isUpcomingTask(q)) return false;
     if (q.status === 'closed' || q.status === 'draft') return true;
-    if (q.deadline && new Date(q.deadline) < now) return true;
+    if (isPastCloseTask(q)) return true;
     return false;
   }).sort((a, b) => getQuizTime(b) - getQuizTime(a));
 
