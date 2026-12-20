@@ -607,8 +607,19 @@ export default function StudentTasks({
                 </div>
               ) : (
                 <div className="space-y-4">
-                  {(activeTask.questions || []).map((q, idx) => (
-                    <div key={q.id} className="bg-slate-50 border border-slate-200 p-4 sm:p-5 rounded-2xl space-y-3 text-xs">
+                  {(activeTask.questions || []).map((q, idx) => {
+                    const showSectionHeader = Boolean(q.section && (idx === 0 || q.section !== activeTask.questions[idx - 1]?.section));
+                    return (
+                    <React.Fragment key={q.id}>
+                      {showSectionHeader && (
+                        <div className="pt-2 first:pt-0">
+                          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-maroon-50 border border-maroon-200 text-maroon-900 font-black text-xs">
+                            <BookOpen className="w-3.5 h-3.5 text-maroon-800 shrink-0" />
+                            <span>{q.section}</span>
+                          </div>
+                        </div>
+                      )}
+                      <div className="bg-slate-50 border border-slate-200 p-4 sm:p-5 rounded-2xl space-y-3 text-xs">
                       <div className="flex items-center justify-between text-slate-500 font-bold">
                         <span className="font-extrabold text-slate-900 text-xs">
                           السؤال {idx + 1}
@@ -717,8 +728,10 @@ export default function StudentTasks({
                           className="w-full bg-white border border-slate-200 rounded-xl p-3 text-xs text-slate-800 font-bold focus:outline-none focus:border-maroon-800"
                         />
                       )}
-                    </div>
-                  ))}
+                      </div>
+                    </React.Fragment>
+                    );
+                  })}
 
                   <div className="flex flex-col sm:flex-row items-center gap-3 pt-2">
                     <button

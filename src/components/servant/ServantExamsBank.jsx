@@ -12,6 +12,7 @@ import { genesisQuizData } from '../../data/genesisQuizData';
 import { genesisQuizPart2Data } from '../../data/genesisQuizPart2Data';
 import { genesisQuizPart3Data } from '../../data/genesisQuizPart3Data';
 import { genesisFinalExamData } from '../../data/genesisFinalExamData';
+import { exodusQuizPart1Data } from '../../data/exodusQuizPart1Data';
 import { formatCairoDateTime } from '../../utils/examSchedule';
 import { triggerServerPush } from '../../services/webPushService';
 
@@ -144,8 +145,20 @@ export default function ServantExamsBank({
     const hasGenesisFinalExam = rawList.some(
       ex => ex.id === genesisFinalExamData.id || (ex.title || '').trim() === genesisFinalExamData.title
     );
+    const hasExodus1 = rawList.some(
+      ex => ex.id === exodusQuizPart1Data.id || (ex.title || '').trim() === exodusQuizPart1Data.title
+    );
 
     const merged = [...rawList];
+
+    // إضافة مسابقة سفر الخروج (الأصحاحات 20 إلى 26) كمسودة مغلقة لا تظهر للطلبة حتى التفعيل
+    if (!hasExodus1 && selectedGrade !== 'elisha') {
+      merged.push({
+        ...exodusQuizPart1Data,
+        createdBy: exodusQuizPart1Data.createdBy || 'الخادم المسؤول',
+        createdAt: exodusQuizPart1Data.createdAt || { seconds: Math.floor(Date.now() / 1000) }
+      });
+    }
 
     // إضافة امتحان سفر التكوين الرسمي كمسودة مغلقة حتى التفعيل
     if (!hasGenesisFinalExam && selectedGrade !== 'elisha') {
@@ -338,7 +351,8 @@ export default function ServantExamsBank({
         exam.id === genesisQuizData.id ||
         exam.id === genesisQuizPart2Data.id ||
         exam.id === genesisQuizPart3Data.id ||
-        exam.id === genesisFinalExamData.id
+        exam.id === genesisFinalExamData.id ||
+        exam.id === exodusQuizPart1Data.id
       ) {
         // حفظ وتحديث الحالة المحددة في قاعدة البيانات بنفس المعرف الثابت لمنع أي تكرار
         await setDoc(doc(db, 'service_exams', exam.id), {
