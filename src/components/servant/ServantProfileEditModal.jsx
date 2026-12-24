@@ -27,6 +27,7 @@ export default function ServantProfileEditModal({ targetUser, currentUser, onClo
   const [confessionChurch, setConfessionChurch] = useState('');
 
   const [saving, setSaving] = useState(false);
+  const [photoRemoved, setPhotoRemoved] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
@@ -46,6 +47,7 @@ export default function ServantProfileEditModal({ targetUser, currentUser, onClo
     setAddress(targetUser.address || '');
     setConfessionFather(targetUser.confessionFather || '');
     setConfessionChurch(targetUser.confessionChurch || '');
+    setPhotoRemoved(false);
     setErrorMsg('');
     setSuccessMsg('');
   }, [targetUser]);
@@ -86,7 +88,8 @@ export default function ServantProfileEditModal({ targetUser, currentUser, onClo
           confessionFather,
           confessionChurch
         },
-        extraFields
+        extraFields,
+        removePhoto: photoRemoved
       });
 
       if (!result.ok) {
@@ -168,10 +171,14 @@ export default function ServantProfileEditModal({ targetUser, currentUser, onClo
                     className="hidden"
                     onChange={async (e) => {
                       const file = e.target.files?.[0];
+                      e.target.value = '';
                       if (file) {
                         try {
                           const compressed = await compressImage(file, 400, 0.72);
-                          if (compressed) setPhotoUrl(compressed);
+                          if (compressed) {
+                            setPhotoUrl(compressed);
+                            setPhotoRemoved(false);
+                          }
                         } catch (err) {
                           console.error('Image compression error:', err);
                         }
@@ -182,7 +189,10 @@ export default function ServantProfileEditModal({ targetUser, currentUser, onClo
                 {photoUrl && (
                   <button
                     type="button"
-                    onClick={() => setPhotoUrl('')}
+                    onClick={() => {
+                      setPhotoUrl('');
+                      setPhotoRemoved(true);
+                    }}
                     className="text-[11px] text-rose-600 hover:underline font-bold cursor-pointer"
                   >
                     إزالة

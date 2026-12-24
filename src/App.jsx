@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Church, BookOpen, QrCode, ShieldCheck, HeartHandshake, LogOut, CheckCircle2, User, Bell, ChevronLeft, Sparkles, RefreshCw, AlertCircle, ArrowLeftRight, Eye, Menu, Check, CheckCheck, Trash2 } from 'lucide-react';
 import { db } from './firebase';
 import AuthModal from './components/AuthModal';
@@ -428,6 +428,31 @@ export default function App() {
       return merged;
     });
   };
+
+  // Keep a stable dashboard user object reference so unrelated App re-renders
+  // (notifications, presence updates, birthday snapshots) don't reset child forms.
+  const effectiveDashboardUser = useMemo(() => {
+    if (!currentUser) return null;
+    const isUserAdminRole = checkIsAppAdmin(currentUser);
+    const baseRole = isUserAdminRole ? 'admin' : currentUser.role;
+    const effectiveRole = previewRole || baseRole;
+    const isPreviewing = Boolean(previewRole && previewRole !== baseRole);
+
+    if (effectiveRole === 'student') {
+      return {
+        ...currentUser,
+        role: 'student',
+        grade: currentUser.grade || 'first',
+        isPreviewMode: isPreviewing,
+      };
+    }
+
+    return {
+      ...currentUser,
+      role: effectiveRole,
+      isPreviewMode: isPreviewing,
+    };
+  }, [currentUser, previewRole]);
 
   const handleLoginSuccess = (user) => {
     setCurrentUser(user);
@@ -928,49 +953,26 @@ export default function App() {
       {/* Main Container */}
       <main className="flex-1 max-w-5xl mx-auto px-4 py-6 w-full flex flex-col justify-center">
         <ErrorBoundary currentUser={currentUser}>
-          {currentUser ? (() => {
-            const isUserAdminRole = checkIsAppAdmin(currentUser);
-            const baseRole = isUserAdminRole ? 'admin' : currentUser.role;
-            const effectiveRole = previewRole || baseRole;
-            const isPreviewing = Boolean(previewRole && previewRole !== baseRole);
-
-            if (effectiveRole === 'student') {
-              const emulatedStudent = {
-                ...currentUser,
-                role: 'student',
-                grade: currentUser.grade || 'first',
-                isPreviewMode: isPreviewing,
-              };
-
-              return (
-                <StudentDashboard 
-                  key={`student_${effectiveRole}`}
-                  user={emulatedStudent} 
-                  onLogout={handleLogout}
-                  onUpdateUser={handleUpdateCurrentUser}
-                  externalMenuTrigger={mobileMenuTrigger}
-                />
-              );
-            }
-
-            // Emulated user for Servant or Servant Leader mode
-            const emulatedUser = {
-              ...currentUser,
-              role: effectiveRole,
-              isPreviewMode: isPreviewing,
-            };
-
-            return (
+          {effectiveDashboardUser ? (
+            effectiveDashboardUser.role === 'student' ? (
+              <StudentDashboard 
+                key={`student_${effectiveDashboardUser.role}`}
+                user={effectiveDashboardUser} 
+                onLogout={handleLogout}
+                onUpdateUser={handleUpdateCurrentUser}
+                externalMenuTrigger={mobileMenuTrigger}
+              />
+            ) : (
               <ServantDashboard 
-                key={`servant_${effectiveRole}`}
-                user={emulatedUser} 
+                key={`servant_${effectiveDashboardUser.role}`}
+                user={effectiveDashboardUser} 
                 onLogout={handleLogout}
                 onUpdateUser={handleUpdateCurrentUser}
                 externalMenuTrigger={mobileMenuTrigger}
                 navTarget={adminNavTarget}
               />
-            );
-          })() : (
+            )
+          ) : (
           /* Landing Screen: Clean, Direct Entry */
           <div className="w-full max-w-xl mx-auto text-center space-y-8 py-8">
             <div>

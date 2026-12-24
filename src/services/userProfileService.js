@@ -9,7 +9,8 @@ import { checkIsAppAdmin } from '../utils/security';
 export async function updateUserProfileSafely({
   targetUser,
   formValues,
-  extraFields = {}
+  extraFields = {},
+  removePhoto = false
 }) {
   if (!targetUser?.id) {
     return { ok: false, error: 'تعذر تحديد الحساب المطلوب تعديله.' };
@@ -65,9 +66,8 @@ export async function updateUserProfileSafely({
     fullName,
     phone: phoneValidation.phone,
     email: emailValidation.email,
-    photoUrl: formValues.photoUrl || '',
     gender: formValues.gender || 'male',
-    birthDate: formValues.birthDate || '',
+    birthDate: String(formValues.birthDate || '').trim(),
     education: String(formValues.education || '').trim(),
     job: String(formValues.job || '').trim(),
     maritalStatus,
@@ -79,6 +79,14 @@ export async function updateUserProfileSafely({
     ...extraFields,
     updatedAt: serverTimestamp()
   };
+
+  // Prevent accidentally wiping a saved cloud photo when localStorage stripped it
+  // or before the fresh profile loaded; only clear it when explicitly requested.
+  if (formValues.photoUrl) {
+    updates.photoUrl = formValues.photoUrl;
+  } else if (removePhoto) {
+    updates.photoUrl = '';
+  }
 
   // الحفاظ على صفة المشرف العام إذا قام المشرف بتعديل رقم هاتفه الأساسي
   if (checkIsAppAdmin(targetUser) && !targetUser.isPreviewMode && targetUser.role !== 'admin') {

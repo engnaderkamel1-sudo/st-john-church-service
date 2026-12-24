@@ -1,12 +1,13 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { 
   X, User, Phone, Mail, ShieldCheck, KeyRound, 
   LogOut, Save, CheckCircle2, AlertCircle, Edit2,
-  Camera, Heart, MapPin, Briefcase, GraduationCap, Users, Calendar, Church
+  Camera, Heart, MapPin, Briefcase, GraduationCap, Users, Calendar, Church, Loader2
 } from 'lucide-react';
 import { compressImage } from '../../utils/imageCompressor';
 import { hashPassword, checkIsAppAdmin } from '../../utils/security';
 import { updateUserProfileSafely } from '../../services/userProfileService';
+import { getMissingProfileFields } from '../../utils/profileCompleteness';
 
 export default function UserProfileModal({
   isOpen,
@@ -33,12 +34,24 @@ export default function UserProfileModal({
   const [confessionChurch, setConfessionChurch] = useState(user?.confessionChurch || '');
 
   const [saving, setSaving] = useState(false);
+  const [compressingPhoto, setCompressingPhoto] = useState(false);
+  const [photoRemoved, setPhotoRemoved] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
+  const [warningMsg, setWarningMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
-  // Sync state if user changes
+  const wasOpenRef = useRef(false);
+  const lastUserIdRef = useRef(null);
+
+  // Initialize form fields only when the modal opens or switches to a different user,
+  // so background snapshots/re-renders never wipe unsaved edits.
   React.useEffect(() => {
-    if (user) {
+    const opening = isOpen && !wasOpenRef.current;
+    const switchedUser = isOpen && user?.id && user.id !== lastUserIdRef.current;
+    wasOpenRef.current = isOpen;
+
+    if ((opening || switchedUser) && user) {
+      lastUserIdRef.current = user.id;
       setFullName(user.fullName || '');
       setPhone(user.phone || '');
       setEmail(user.email || '');
@@ -52,8 +65,21 @@ export default function UserProfileModal({
       setAddress(user.address || '');
       setConfessionFather(user.confessionFather || '');
       setConfessionChurch(user.confessionChurch || '');
+      setPassword('');
+      setPhotoRemoved(false);
+      setErrorMsg('');
+      setSuccessMsg('');
+      setWarningMsg('');
     }
-  }, [user]);
+  }, [isOpen, user]);
+
+  // If localStorage stripped photoUrl due to quota, backfill it when the fresh user arrives
+  // without touching any other field the user may already be editing.
+  React.useEffect(() => {
+    if (isOpen && !photoRemoved && !photoUrl && !compressingPhoto && user?.photoUrl) {
+      setPhotoUrl(user.photoUrl);
+    }
+  }, [isOpen, user?.photoUrl, photoRemoved, photoUrl, compressingPhoto]);
 
   if (!isOpen || !user) return null;
 
@@ -61,6 +87,11 @@ export default function UserProfileModal({
 
   const handleSaveProfile = async (e) => {
     e.preventDefault();
+    if (compressingPhoto) {
+      setErrorMsg('يرجى الانتظار حتى يكتمل تجهيز الصورة الشخصية.');
+      return;
+    }
+
     if (!fullName.trim()) {
       setErrorMsg('يرجى إدخال الاسم بالكامل.');
       return;
@@ -74,6 +105,7 @@ export default function UserProfileModal({
     setSaving(true);
     setErrorMsg('');
     setSuccessMsg('');
+    setWarningMsg('');
 
     try {
       const extraFields = {};
@@ -98,7 +130,8 @@ export default function UserProfileModal({
           confessionFather,
           confessionChurch
         },
-        extraFields
+        extraFields,
+        removePhoto: photoRemoved
       });
 
       if (!result.ok) {
@@ -108,6 +141,14 @@ export default function UserProfileModal({
 
       setPhone(result.updates.phone);
       setEmail(result.updates.email);
+      setBirthDate(result.updates.birthDate);
+      setPhotoRemoved(false);
+
+      const mergedUser = {
+        ...user,
+        ...result.updates,
+        id: user.id
+      };
 
       if (onUpdateUser) {
         onUpdateUser({
@@ -116,11 +157,18 @@ export default function UserProfileModal({
         });
       }
 
-      setSuccessMsg('تم تحديث بياناتك بنجاح! ✓');
+      const { missingFields } = getMissingProfileFields(mergedUser);
       setPassword('');
-      setTimeout(() => {
-        setSuccessMsg('');
-      }, 3000);
+
+      if (missingFields.length > 0) {
+        const labels = missingFields.map((f) => f.label).join('، ');
+        setWarningMsg(`تم حفظ التعديلات الحالية، ولكن ما زالت هناك بيانات غير مكتملة: ${labels}.`);
+      } else {
+        setSuccessMsg('تم تحديث وحفظ جميع بياناتك بنجاح! ✓');
+        setTimeout(() => {
+          setSuccessMsg('');
+        }, 3500);
+      }
     } catch (err) {
       console.error('Error updating user profile:', err);
       setErrorMsg('حدث خطأ أثناء حفظ التعديلات.');
@@ -187,31 +235,50 @@ export default function UserProfileModal({
               <div className="flex-1 min-w-0">
                 <span className="text-xs font-bold text-slate-800 block mb-1">الصورة الشخصية</span>
                 <div className="flex items-center gap-2">
-                  <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-300 hover:border-maroon-700 rounded-xl text-xs font-bold text-slate-700 shadow-2xs transition-all">
-                    <Camera className="w-3.5 h-3.5 text-maroon-700" />
-                    <span>{photoUrl ? 'تغيير الصورة' : 'رفع صورة'}</span>
+                  <label className={`cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-300 hover:border-maroon-700 rounded-xl text-xs font-bold text-slate-700 shadow-2xs transition-all ${compressingPhoto ? 'opacity-60 pointer-events-none' : ''}`}>
+                    {compressingPhoto ? (
+                      <Loader2 className="w-3.5 h-3.5 text-maroon-700 animate-spin" />
+                    ) : (
+                      <Camera className="w-3.5 h-3.5 text-maroon-700" />
+                    )}
+                    <span>{compressingPhoto ? 'جاري التجهيز...' : (photoUrl ? 'تغيير الصورة' : 'رفع صورة')}</span>
                     <input
                       type="file"
                       accept="image/*"
+                      disabled={compressingPhoto}
                       className="hidden"
                       onChange={async (e) => {
                         const file = e.target.files?.[0];
+                        e.target.value = '';
                         if (file) {
+                          setCompressingPhoto(true);
+                          setErrorMsg('');
                           try {
                             const compressed = await compressImage(file, 400, 0.72);
-                            if (compressed) setPhotoUrl(compressed);
+                            if (compressed) {
+                              setPhotoUrl(compressed);
+                              setPhotoRemoved(false);
+                            } else {
+                              setErrorMsg('تعذر تجهيز الصورة الشخصية، يرجى اختيار صورة أخرى.');
+                            }
                           } catch (err) {
                             console.error('Image compression error:', err);
+                            setErrorMsg('تعذر تجهيز الصورة الشخصية، يرجى اختيار صورة أخرى.');
+                          } finally {
+                            setCompressingPhoto(false);
                           }
                         }
                       }}
                     />
                   </label>
-                  {photoUrl && (
+                  {photoUrl && !compressingPhoto && (
                     <button
                       type="button"
-                      onClick={() => setPhotoUrl('')}
-                      className="text-[11px] text-rose-600 hover:underline font-bold"
+                      onClick={() => {
+                        setPhotoUrl('');
+                        setPhotoRemoved(true);
+                      }}
+                      className="text-[11px] text-rose-600 hover:underline font-bold cursor-pointer"
                     >
                       إزالة
                     </button>
@@ -449,6 +516,13 @@ export default function UserProfileModal({
               </div>
             )}
 
+            {warningMsg && (
+              <div className="p-3 bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold rounded-xl flex items-start gap-2 leading-relaxed">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+                <span>{warningMsg}</span>
+              </div>
+            )}
+
             {successMsg && (
               <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold rounded-xl flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -458,11 +532,11 @@ export default function UserProfileModal({
 
             <button
               type="submit"
-              disabled={saving}
-              className="w-full py-2.5 bg-maroon-800 hover:bg-maroon-900 text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center justify-center gap-2 cursor-pointer"
+              disabled={saving || compressingPhoto}
+              className="w-full py-2.5 bg-maroon-800 hover:bg-maroon-900 disabled:opacity-60 text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center justify-center gap-2 cursor-pointer"
             >
               <Save className="w-4 h-4" />
-              <span>{saving ? 'جاري الحفظ...' : 'حفظ تعديلات الحساب'}</span>
+              <span>{compressingPhoto ? 'جاري تجهيز الصورة...' : (saving ? 'جاري الحفظ...' : 'حفظ تعديلات الحساب')}</span>
             </button>
           </form>
 
